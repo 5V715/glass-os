@@ -29,6 +29,19 @@ enum class MouseMode(val label: String) {
 /** All UI-observable state. Mutate on the main thread only. */
 class AppState {
     var url by mutableStateOf(DEFAULT_URL)
+    var glassesUrl by mutableStateOf<String?>(null)
+
+    val services = mutableStateListOf<Service>()
+
+    /** Service currently being signed in to on the phone screen (null = sign-in screen closed). */
+    var signInService by mutableStateOf<Service?>(null)
+
+    /** Service being added (id not yet in [services]) or edited; null = dialog closed. */
+    var editingService by mutableStateOf<Service?>(null)
+
+    /** True while a phone-side text UI needs the physical keyboard. */
+    val phoneNeedsKeyboard: Boolean
+        get() = signInService != null || editingService != null || showSettings
     var displayInfo by mutableStateOf<String?>(null)
     var sensitivity by mutableFloatStateOf(1f)
     var touchSensitivity by mutableFloatStateOf(1.5f)
