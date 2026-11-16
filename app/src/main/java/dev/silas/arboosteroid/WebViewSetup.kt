@@ -147,8 +147,10 @@ object WebViewSetup {
             displayZoomControls = false
         }
         if (defaultUserAgent == null) defaultUserAgent = webView.settings.userAgentString
-        // Same UA as the glasses: some services tie the session to the user agent.
-        applyUserAgent(webView, state)
+        // Keep the real WebView user agent here: captchas such as Cloudflare Turnstile
+        // (used by Boosteroid's login) fail with error 600010 when the UA claims desktop
+        // Chrome but client hints and other signals say Android.
+        state.log("phone: using unmodified user agent for sign-in")
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
