@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -184,7 +187,10 @@ private fun DownloadsView(state: AppState, controls: GlassesControls, repo: Jell
         }
         series.forEach { (name, episodes) ->
             item(key = "series-$name") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    episodes.firstOrNull()?.seriesId?.let { sid ->
+                        Cover(repo, sid, null, name, 40.dp, 60.dp, persistent = true)
+                    }
                     SectionTitle(name, Modifier.weight(1f))
                     TextButton(onClick = { repo.deleteAll { it.type == "Episode" && (it.seriesName ?: "Series") == name } }) {
                         Text("Delete series", color = Palette.Muted)
@@ -267,7 +273,12 @@ private fun OfflineRow(item: OfflineItem, repo: JellyfinRepo, controls: GlassesC
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (item.type == "Episode") {
+                Cover(repo, item.id, item.seriesId, item.name, 96.dp, 54.dp, persistent = true)
+            } else {
+                Cover(repo, item.id, null, item.name, 54.dp, 80.dp, persistent = true)
+            }
             Column(Modifier.weight(1f)) {
                 Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val status = when (item.status) {
@@ -380,14 +391,13 @@ private fun LibraryView(repo: JellyfinRepo, session: JfSession, library: JfLibra
         return
     }
     val filtered = list.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
-    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(filtered, key = { it.id }) { item ->
-            if (item.type == "Series") {
-                NavRow(item.name, listOfNotNull("Series", item.year?.toString()).joinToString(" · ")) { onSeries(item) }
-            } else {
-                DownloadRow(item, repo, title = item.name, detail = listOfNotNull(item.year?.toString(), runtime(item), size(item)).joinToString(" · "))
-            }
-        }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(112.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        gridItems(filtered, key = { it.id }) { item -> PosterTile(item, repo) { onSeries(item) } }
     }
 }
 
@@ -414,6 +424,14 @@ private fun SeriesView(repo: JellyfinRepo, session: JfSession, series: JfItem, o
     }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BackRow(series.name, onBack)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(repo, series.id, null, series.name, 72.dp, 108.dp)
+            Column {
+                Text(series.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                series.year?.let { Text(it.toString(), fontSize = 13.sp, color = Palette.Muted) }
+                seasonList?.let { Text("${it.size} seasons", fontSize = 13.sp, color = Palette.Muted) }
+            }
+        }
         if (seasonList == null) {
             Loading()
             return@Column
@@ -453,6 +471,7 @@ private fun SeriesView(repo: JellyfinRepo, session: JfSession, series: JfItem, o
             val prefix = ep.indexNumber?.let { "E$it · " }.orEmpty()
             DownloadRow(
                 ep, repo,
+                thumbnail = true,
                 title = prefix + ep.name,
                 detail = listOfNotNull(runtime(ep), size(ep), if (ep.played) "watched" else null).joinToString(" · "),
             )
@@ -461,7 +480,7 @@ private fun SeriesView(repo: JellyfinRepo, session: JfSession, series: JfItem, o
 }
 
 @Composable
-private fun DownloadRow(item: JfItem, repo: JellyfinRepo, title: String, detail: String) {
+private fun DownloadRow(item: JfItem, repo: JellyfinRepo, title: String, detail: String, thumbnail: Boolean = false) {
     val downloaded = repo.isDownloaded(item.id)
     Row(
         Modifier
@@ -470,7 +489,9 @@ private fun DownloadRow(item: JfItem, repo: JellyfinRepo, title: String, detail:
             .background(Palette.Surface)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (thumbnail) Cover(repo, item.id, item.seriesId, item.name, 112.dp, 63.dp)
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = Palette.Muted)
@@ -480,6 +501,57 @@ private fun DownloadRow(item: JfItem, repo: JellyfinRepo, title: String, detail:
         } else {
             TextButton(onClick = { repo.download(item) }) { Text("Download") }
         }
+    }
+}
+
+/** Poster tile in the library grid: tap a series to open it, download a movie in place. */
+@Composable
+private fun PosterTile(item: JfItem, repo: JellyfinRepo, onOpenSeries: () -> Unit) {
+    val isSeries = item.type == "Series"
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                if (isSeries) onOpenSeries() else if (!repo.isDownloaded(item.id)) repo.download(item)
+            },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box {
+            Cover(repo, item.id, null, item.name, 112.dp, 168.dp)
+            if (!isSeries) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xCC000000))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        if (repo.isDownloaded(item.id)) "✓ Saved" else "↓ Get",
+                        fontSize = 12.sp,
+                        color = if (repo.isDownloaded(item.id)) Palette.Green else Palette.Text,
+                    )
+                }
+            }
+            if (item.played) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xCC000000))
+                        .padding(4.dp),
+                ) { Icon(Icons.Filled.Check, contentDescription = "Watched", tint = Palette.Green) }
+            }
+        }
+        Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            listOfNotNull(if (isSeries) "Series" else runtime(item), item.year?.toString(), if (isSeries) null else size(item)).joinToString(" · "),
+            fontSize = 11.sp,
+            color = Palette.Muted,
+            maxLines = 1,
+        )
     }
 }
 

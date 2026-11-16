@@ -169,6 +169,7 @@ class JellyfinRepo(private val context: Context, private val log: (String) -> Un
         )
         saveItems()
         log("jellyfin: downloading $title")
+        scope.launch { Covers.keep(context, this@JellyfinRepo, item.id, item.seriesId) }
     }
 
     var allowMetered: Boolean
@@ -212,6 +213,9 @@ class JellyfinRepo(private val context: Context, private val log: (String) -> Un
         if (item.status == OfflineItem.Status.DOWNLOADING) runCatching { downloadManager.remove(item.downloadId) }
         File(item.filePath).delete()
         items.removeAll { it.id == item.id }
+        Covers.forget(context, item.id)
+        val seriesId = item.seriesId
+        if (seriesId != null && items.none { it.seriesId == seriesId }) Covers.forget(context, seriesId)
         saveItems()
     }
 
