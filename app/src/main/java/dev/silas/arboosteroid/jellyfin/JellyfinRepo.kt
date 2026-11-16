@@ -106,7 +106,8 @@ class JellyfinRepo(private val context: Context, private val log: (String) -> Un
 
     private fun normalize(server: String): String {
         val t = server.trim().trimEnd('/')
-        return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
+        if (t.startsWith("http://")) throw JellyfinException("Only https:// servers are supported")
+        return if (t.startsWith("https://")) t else "https://$t"
     }
 
     // -------------------------------------------------------------- storage
