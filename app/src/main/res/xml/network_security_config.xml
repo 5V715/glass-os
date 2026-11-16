@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Web browsing on the glasses may use plain http:// sites.
+     The Jellyfin client enforces https:// in code (JellyfinRepo.normalize). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
