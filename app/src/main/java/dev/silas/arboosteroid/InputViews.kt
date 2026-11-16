@@ -135,7 +135,7 @@ class PhysicalInputMonitor(context: Context, private val state: AppState) : Inpu
     override fun onInputDeviceChanged(deviceId: Int) = refresh()
 
     private fun refresh() {
-        val devices = inputManager.inputDeviceIds.mapNotNull { inputManager.getInputDevice(it) }
+        val devices = inputManager.inputDeviceIds.toList().mapNotNull { inputManager.getInputDevice(it) }
             .filter { !it.isVirtual && it.isExternalCompat() }
         val mice = devices.filter { it.supportsSource(InputDevice.SOURCE_MOUSE) }
         val keyboards = devices.filter {
