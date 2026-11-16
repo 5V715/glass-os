@@ -11,11 +11,13 @@ import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
 
 /** Called from page JavaScript as `window.ARB`. Runs on a binder thread. */
 class JsBridge(
@@ -79,7 +81,11 @@ object WebViewSetup {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                homeResponse(request)
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                state.glassesUrl = url
                 state.log("loading $url")
                 if (!documentStart) view.evaluateJavascript(shim, null)
             }
@@ -112,6 +118,47 @@ object WebViewSetup {
                 return true
             }
         }
+    }
+
+    private fun homeResponse(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url
+        if (url.host != HomePage.HOST || url.path != "/home") return null
+        return WebResourceResponse(
+            "text/html", "utf-8",
+            ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
+        )
+    }
+
+    /**
+     * Sign-in WebView on the phone screen. It shares cookies, localStorage and
+     * IndexedDB with the glasses WebView (same app profile), so a login done
+     * here is picked up by the glasses.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun configurePhone(webView: WebView, state: AppState) {
+        with(webView.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+        if (defaultUserAgent == null) defaultUserAgent = webView.settings.userAgentString
+        // Keep the real WebView user agent here: captchas such as Cloudflare Turnstile
+        // (used by Boosteroid's login) fail with error 600010 when the UA claims desktop
+        // Chrome but client hints and other signals say Android.
+        state.log("phone: using unmodified user agent for sign-in")
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                state.log("phone: loading $url")
+            }
+        }
+        webView.webChromeClient = WebChromeClient()
     }
 
     /** Desktop Chrome UA so the site serves the full browser client instead of an "install the app" page. */

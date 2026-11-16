@@ -1,8 +1,23 @@
 # AR Boosteroid
 
-Android app that shows the Boosteroid web client full-screen on display glasses
+Android app that shows web services such as Boosteroid and Jellyfin full-screen on display glasses
 (built for the RayNeo Air 4 Pro, should work with any USB-C DisplayPort glasses)
 and turns the phone into the input controller.
+
+## Services and sign-in
+
+- The glasses show a **Home** launcher with a clock and a tile for each service.
+  Open a tile with the touchpad/mouse, or with the arrow keys and Enter.
+- **Free browsing:** the address bar on the phone takes URLs or search terms
+  (DuckDuckGo). The glasses Home screen has its own search box too.
+  *Save as service* turns the current page into a Home tile.
+- Add, edit and delete services on the phone under *Services*. Presets are
+  available for Jellyfin, Boosteroid and YouTube.
+- **Sign in on phone** opens the service in a WebView on the phone screen.
+  Cookies and web storage are shared with the glasses WebView, so after
+  logging in, tap *Open on glasses* and the session carries over.
+- Caveat: Google sign-in often refuses embedded WebViews. Prefer
+  email/password logins where a service offers them.
 
 ## How it works
 

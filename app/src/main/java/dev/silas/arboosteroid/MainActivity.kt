@@ -1,6 +1,7 @@
 package dev.silas.arboosteroid
 
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -42,6 +44,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         state.load(this)
+        state.services.addAll(ServiceStore.load(this))
+        HomePage.services = state.services.toList()
 
         displayManager = getSystemService(DisplayManager::class.java)
         bridge = InputBridge(state)
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         jsBridge.fakePointerLockEnabled = state.fakePointerLock
         WebViewSetup.configure(p.webView, state, jsBridge)
         bridge.attach(p.webView, p.cursor)
-        p.webView.loadUrl(state.url)
+        p.webView.loadUrl(HomePage.URL)
     }
 
     private fun describe(display: android.view.Display): String {
@@ -148,7 +152,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
                 return true
             }
             // While the URL field has focus and the mouse isn't captured, let the phone UI have the keys.
-            if (state.captureActive || !state.showSettings) {
+            if (state.captureActive || !state.phoneNeedsKeyboard) {
                 bridge.key(event)
                 return true
             }
@@ -167,6 +171,60 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     override fun loadUrl(url: String) {
         presentation?.webView?.loadUrl(url)
+    }
+
+    override fun showHome() = loadUrl(HomePage.URL)
+
+    override fun navigate(input: String) {
+        val url = ServiceStore.resolveInput(input) ?: return
+        state.log("go to $url")
+        loadUrl(url)
+    }
+
+    override fun saveCurrentAsService() {
+        val wv = presentation?.webView ?: return
+        val url = wv.url ?: return
+        if (HomePage.isHome(url)) return
+        val name = wv.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+            ?: Uri.parse(url).host.orEmpty()
+        // Opens the dialog prefilled so the name can be tidied before saving.
+        state.editingService = Service(ServiceStore.newId(), name.take(40), url)
+    }
+
+    override fun openService(service: Service) {
+        state.log("open ${service.name} on glasses")
+        loadUrl(service.url)
+    }
+
+    override fun signIn(service: Service) {
+        if (state.captureActive) stopCapture()
+        state.signInService = service
+    }
+
+    override fun finishSignIn(openOnGlasses: Boolean) {
+        val service = state.signInService ?: return
+        state.signInService = null
+        CookieManager.getInstance().flush()
+        if (openOnGlasses) openService(service)
+    }
+
+    override fun saveService(service: Service) {
+        val index = state.services.indexOfFirst { it.id == service.id }
+        if (index >= 0) state.services[index] = service else state.services.add(service)
+        servicesChanged()
+    }
+
+    override fun deleteService(service: Service) {
+        state.services.removeAll { it.id == service.id }
+        servicesChanged()
+    }
+
+    private fun servicesChanged() {
+        ServiceStore.save(this, state.services)
+        HomePage.services = state.services.toList()
+        // Refresh the launcher if it's currently on the glasses.
+        val wv = presentation?.webView
+        if (wv != null && HomePage.isHome(wv.url)) wv.reload()
     }
 
     override fun reload() {
