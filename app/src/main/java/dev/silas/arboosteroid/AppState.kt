@@ -26,7 +26,7 @@ enum class MouseMode(val label: String) {
     SCRIPT("Script"),
 }
 
-enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG }
+enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG, JELLYFIN }
 
 data class ModeInfo(val id: Int, val width: Int, val height: Int, val refreshRate: Float, val active: Boolean) {
     val label: String get() = "$width×$height · ${Math.round(refreshRate)} Hz"
