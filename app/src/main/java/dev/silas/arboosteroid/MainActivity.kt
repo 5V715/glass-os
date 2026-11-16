@@ -23,6 +23,8 @@ import dev.silas.arboosteroid.jellyfin.JellyfinRepo
 import dev.silas.arboosteroid.jellyfin.OfflineItem
 import kotlinx.coroutines.launch
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.fillMaxSize
 
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         }
         closePresentation()
         if (display == null) {
+            if (state.phoneDimmed) setPhoneDimmed(false)
             state.displayInfo = null
             state.displayModes.clear()
             state.log("no external display")
@@ -180,6 +183,26 @@ class MainActivity : ComponentActivity(), GlassesControls {
         state.save(this)
         presentation?.applyMode(modeId)
         state.log("display mode → ${state.displayModes.firstOrNull { it.id == modeId }?.label ?: "automatic"}")
+    }
+
+    /**
+     * Android can't power off only the built-in panel (sleep turns off external displays too),
+     * so "screen off" = black UI at minimum backlight with hidden system bars. On OLED phones
+     * black pixels are unlit, so this is close to off.
+     */
+    override fun setPhoneDimmed(dimmed: Boolean) {
+        state.phoneDimmed = dimmed
+        val lp = window.attributes
+        lp.screenBrightness = if (dimmed) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = lp
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        if (dimmed) {
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insets.show(WindowInsetsCompat.Type.systemBars())
+        }
+        state.log(if (dimmed) "phone screen off" else "phone screen on")
     }
 
     override fun setShowCalendar(enabled: Boolean) {

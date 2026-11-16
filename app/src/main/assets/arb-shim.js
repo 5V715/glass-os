@@ -13,7 +13,12 @@
   var fake = false;
   try { fake = !!(bridge && bridge.fakePointerLock()); } catch (e) {}
 
-  var st = { lockEl: null, x: 0, y: 0, buttons: 0 };
+  var st = { lockEl: null, x: 0, y: 0, buttons: 0, lastInput: 0, blockUntil: 0 };
+
+  // Track real user input: like a browser, pointer lock is only granted right after one.
+  ['mousedown', 'pointerdown', 'keydown', 'touchstart'].forEach(function (type) {
+    window.addEventListener(type, function (e) { if (e.isTrusted) st.lastInput = performance.now(); }, true);
+  });
 
   document.addEventListener('pointerlockchange', function () {
     var locked = !!document.pointerLockElement;
@@ -39,6 +44,9 @@
 
   function releaseAll() {
     var did = false;
+    // Browsers refuse to re-lock until the next user gesture after an exit.
+    st.lastInput = 0;
+    st.blockUntil = performance.now() + 1000;
     if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); did = true; }
     var fs = document.fullscreenElement || document.webkitFullscreenElement;
     if (fs) {
@@ -70,6 +78,14 @@
       get: function () { return st.lockEl; }
     });
     Element.prototype.requestPointerLock = function () {
+      var now = performance.now();
+      if (now < st.blockUntil || now - st.lastInput > 1500) {
+        log('pointer lock refused (no recent user gesture)');
+        document.dispatchEvent(new Event('pointerlockerror'));
+        var p = Promise.reject(new DOMException('Pointer lock requires a user gesture', 'NotAllowedError'));
+        p.catch(function () {});
+        return p;
+      }
       st.lockEl = this;
       document.dispatchEvent(new Event('pointerlockchange'));
       return Promise.resolve();
@@ -114,8 +130,19 @@
   // DOM button index (0 left, 1 middle, 2 right) -> `buttons` bitmask.
   var BIT = [1, 4, 2];
 
+  // Sharp magnifier: real page zoom (text is re-rendered, not upscaled).
+  function setZoom(z) {
+    try { if (document.documentElement) document.documentElement.style.zoom = (z && z !== 1) ? String(z) : ''; } catch (e) {}
+  }
+  function applyStoredZoom() {
+    try { if (bridge && bridge.pageZoom) setZoom(bridge.pageZoom()); } catch (e) {}
+  }
+  applyStoredZoom();
+  document.addEventListener('DOMContentLoaded', applyStoredZoom);
+
   window.__arb = {
     escape: releaseAll,
+    zoom: setZoom,
     move: function (dx, dy, x, y) {
       setPos(x, y);
       var t = target();
@@ -125,6 +152,7 @@
     },
     button: function (b, down, x, y) {
       setPos(x, y);
+      if (down) st.lastInput = performance.now();
       var t = target();
       if (down) st.buttons |= BIT[b]; else st.buttons &= ~BIT[b];
       t.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', ptr({ button: b })));

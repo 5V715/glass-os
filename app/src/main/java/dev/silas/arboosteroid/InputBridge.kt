@@ -60,6 +60,7 @@ class InputBridge(private val state: AppState) {
     }
 
     fun detach() {
+        appliedPageZoom = 1f
         main.removeCallbacks(flushRunnable)
         flushScheduled = false
         webView = null
@@ -107,18 +108,26 @@ class InputBridge(private val state: AppState) {
     fun applyMagnifier() {
         val wv = webView ?: return
         val m = state.magnification
-        if (m <= 1f) {
+        val lens = if (state.magnifierSharp) 1f else m
+        if (lens <= 1f) {
             if (wv.scaleX != 1f) {
                 wv.scaleX = 1f
                 wv.scaleY = 1f
             }
-            return
+        } else {
+            wv.pivotX = cx
+            wv.pivotY = cy
+            wv.scaleX = lens
+            wv.scaleY = lens
         }
-        wv.pivotX = cx
-        wv.pivotY = cy
-        wv.scaleX = m
-        wv.scaleY = m
+        val zoom = if (state.magnifierSharp) m else 1f
+        if (zoom != appliedPageZoom) {
+            appliedPageZoom = zoom
+            js("window.__arb&&__arb.zoom($zoom)")
+        }
     }
+
+    private var appliedPageZoom = 1f
 
     /** Relative movement from a captured mouse or the touchpad. */
     fun moveRelative(dx: Float, dy: Float, fromTouch: Boolean = false) {
