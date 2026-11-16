@@ -1,0 +1,102 @@
+package dev.silas.arboosteroid
+
+import android.annotation.SuppressLint
+import android.app.Presentation
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Bundle
+import android.view.Display
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebView
+import android.widget.FrameLayout
+
+/**
+ * Fullscreen window on the glasses' display. It is deliberately NOT focusable:
+ * the phone activity keeps window focus (needed for pointer capture and the
+ * soft keyboard) and all input is forwarded programmatically.
+ */
+class GlassesPresentation(outerContext: Context, display: Display) :
+    Presentation(outerContext, display) {
+
+    lateinit var webView: GlassesWebView
+        private set
+    lateinit var cursor: CursorView
+        private set
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window?.addFlags(
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
+        val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        webView = GlassesWebView(context)
+        cursor = CursorView(context)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        root.addView(cursor, FrameLayout.LayoutParams(CursorView.SIZE_PX, CursorView.SIZE_PX))
+        setContentView(root)
+    }
+}
+
+/**
+ * The glasses window never has real window focus, so Chromium would treat the
+ * page as blurred and may drop keyboard input. Pretend the window is focused.
+ */
+@SuppressLint("ViewConstructor")
+class GlassesWebView(context: Context) : WebView(context) {
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun hasWindowFocus(): Boolean = true
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(true)
+    }
+}
+
+/** Software cursor drawn on the glasses (injected events don't show a system pointer there). */
+class CursorView(context: Context) : View(context) {
+    companion object {
+        const val SIZE_PX = 40
+    }
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 2f
+    }
+    private val arrow = Path().apply {
+        moveTo(0f, 0f)
+        lineTo(0f, 28f)
+        lineTo(8f, 21f)
+        lineTo(13f, 32f)
+        lineTo(18f, 30f)
+        lineTo(13f, 19f)
+        lineTo(23f, 19f)
+        close()
+    }
+
+    init {
+        isClickable = false
+        isFocusable = false
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawPath(arrow, fill)
+        canvas.drawPath(arrow, stroke)
+    }
+
+    fun moveTo(x: Float, y: Float) {
+        translationX = x
+        translationY = y
+    }
+}
