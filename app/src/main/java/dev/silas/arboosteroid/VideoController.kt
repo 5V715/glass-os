@@ -15,6 +15,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import dev.silas.arboosteroid.jellyfin.PlaybackEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -31,10 +32,31 @@ class VideoController(private val context: Context, private val state: AppState)
     private var presentation: GlassesPresentation? = null
     private var currentUri: String? = null
 
+    /** Set for Jellyfin offline items: receives position updates for server sync. */
+    private var progressListener: ((positionMs: Long, durationMs: Long, event: PlaybackEvent) -> Unit)? = null
+    private var startReported = false
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (p.isPlaying) progressListener?.invoke(p.currentPosition, durationMs, PlaybackEvent.PROGRESS)
+            ticker.postDelayed(this, 15_000)
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             state.videoPlaying = isPlaying
             if (!isPlaying) saveProgress()
+            val p = player ?: return
+            progressListener?.let { listener ->
+                if (isPlaying && !startReported) {
+                    startReported = true
+                    listener(p.currentPosition, durationMs, PlaybackEvent.START)
+                } else if (!isPlaying && p.playbackState == Player.STATE_READY) {
+                    listener(p.currentPosition, durationMs, PlaybackEvent.PAUSE)
+                }
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) = updateTrackLabels()
@@ -42,6 +64,8 @@ class VideoController(private val context: Context, private val state: AppState)
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 state.log("video ended")
+                progressListener?.invoke(durationMs, durationMs, PlaybackEvent.STOP)
+                progressListener = null
                 saveProgress(finished = true)
                 stop()
             }
@@ -69,6 +93,7 @@ class VideoController(private val context: Context, private val state: AppState)
     }
 
     fun release() {
+        stopReporting()
         saveProgress()
         player?.release()
         player = null
@@ -85,7 +110,46 @@ class VideoController(private val context: Context, private val state: AppState)
 
     // ------------------------------------------------------------- playback
 
+    /** Plays a downloaded Jellyfin file; [listener] receives progress for syncing with the server. */
+    fun openOffline(
+        file: java.io.File,
+        title: String,
+        startMs: Long,
+        listener: (positionMs: Long, durationMs: Long, event: PlaybackEvent) -> Unit,
+    ) {
+        stopReporting()
+        val p = ensurePlayer()
+        presentation?.playerView?.player = p
+        p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), startMs)
+        p.prepare()
+        p.play()
+        currentUri = null
+        progressListener = listener
+        startReported = false
+        ticker.removeCallbacks(tick)
+        ticker.postDelayed(tick, 15_000)
+        state.videoTitle = title
+        state.log("jellyfin offline: $title${if (startMs > 0) " (resume at ${formatTime(startMs)})" else ""}")
+        updateVisibility()
+        showOsd()
+    }
+
+    private fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(context).build().also {
+        it.addListener(listener)
+        player = it
+    }
+
+    /** Sends a final STOP for a Jellyfin item that is being replaced or stopped. */
+    private fun stopReporting() {
+        val p = player
+        val l = progressListener
+        if (p != null && l != null && startReported) l(p.currentPosition, durationMs, PlaybackEvent.STOP)
+        progressListener = null
+        ticker.removeCallbacks(tick)
+    }
+
     fun open(uri: Uri) {
+        stopReporting()
         runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -95,10 +159,7 @@ class VideoController(private val context: Context, private val state: AppState)
             pos > 5_000 && (recent.durationMs <= 0 || pos < recent.durationMs - 10_000)
         } ?: 0L
 
-        val p = player ?: ExoPlayer.Builder(context).build().also {
-            it.addListener(listener)
-            player = it
-        }
+        val p = ensurePlayer()
         presentation?.playerView?.player = p
         p.setMediaItem(MediaItem.fromUri(uri), resumeAt)
         p.prepare()
@@ -132,6 +193,7 @@ class VideoController(private val context: Context, private val state: AppState)
     }
 
     fun stop() {
+        stopReporting()
         saveProgress()
         player?.stop()
         player?.clearMediaItems()

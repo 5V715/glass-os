@@ -70,7 +70,8 @@ object ServiceStore {
     fun resolveInput(input: String): String? {
         val t = input.trim()
         if (t.isEmpty()) return null
-        if (t.startsWith("http://") || t.startsWith("https://")) return t
+        if (t.startsWith("https://")) return t
+        if (t.startsWith("http://")) return "https://" + t.removePrefix("http://")
         val looksLikeHost = !t.contains(' ') &&
             (t.contains('.') || t.startsWith("localhost") || t.contains(':'))
         return if (looksLikeHost) "https://$t" else SEARCH_URL + java.net.URLEncoder.encode(t, "UTF-8")
@@ -79,7 +80,12 @@ object ServiceStore {
     /** Adds https:// when the user typed a bare host like "jellyfin.example.com:8096". */
     fun normalizeUrl(input: String): String {
         val trimmed = input.trim()
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+        // HTTPS only: plain http:// addresses are upgraded.
+        return when {
+            trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+            else -> "https://$trimmed"
+        }
     }
 }
 
@@ -212,7 +218,8 @@ $agenda
     var t = document.getElementById('q').value.trim();
     if (!t) return;
     var url;
-    if (/^https?:\/\//.test(t)) url = t;
+    if (/^https:\/\//.test(t)) url = t;
+    else if (/^http:\/\//.test(t)) url = 'https://' + t.substring(7);
     else if (t.indexOf(' ') < 0 && (t.indexOf('.') >= 0 || t.indexOf(':') >= 0 || t.indexOf('localhost') === 0)) url = 'https://' + t;
     else url = '__SEARCH__' + encodeURIComponent(t);
     location.href = url;

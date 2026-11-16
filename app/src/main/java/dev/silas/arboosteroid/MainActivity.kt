@@ -18,6 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import dev.silas.arboosteroid.jellyfin.JellyfinRepo
+import dev.silas.arboosteroid.jellyfin.OfflineItem
+import kotlinx.coroutines.launch
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +40,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private var presentation: GlassesPresentation? = null
     private lateinit var video: VideoController
     private lateinit var gamepad: GamepadBridge
+    override lateinit var jellyfin: JellyfinRepo
     private var currentUaMode = UaMode.DEFAULT
 
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -65,6 +70,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         video = VideoController(this, state)
         video.loadRecents()
         gamepad = GamepadBridge(state)
+        jellyfin = JellyfinRepo(this) { state.log(it) }
         if (state.showCalendar) applyCalendarSetting(CalendarSource.hasPermission(this))
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
 
@@ -363,6 +369,25 @@ class MainActivity : ComponentActivity(), GlassesControls {
         val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (imeVisible) keyboardSink.hideKeyboard() else keyboardSink.post { keyboardSink.showKeyboard() }
+    }
+
+    override fun playOffline(item: OfflineItem) {
+        val file = java.io.File(item.filePath)
+        if (!file.exists()) {
+            jellyfin.lastError = "File missing – delete and download again"
+            return
+        }
+        lifecycleScope.launch {
+            val start = jellyfin.resumePositionMs(item)
+            val title = if (item.type == "Episode") "${item.seriesName.orEmpty()} · ${item.label}" else item.name
+            video.openOffline(file, title, start) { pos, dur, event -> jellyfin.onPlayback(item.id, pos, dur, event) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        jellyfin.refreshDownloads()
+        jellyfin.syncPending()
     }
 
     override fun pickVideo() = videoPicker.launch(arrayOf("video/*"))

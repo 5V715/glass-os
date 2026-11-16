@@ -97,12 +97,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.silas.arboosteroid.jellyfin.JellyfinRepo
+import dev.silas.arboosteroid.jellyfin.JellyfinScreen
+import dev.silas.arboosteroid.jellyfin.OfflineItem
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
 interface GlassesControls {
+    val jellyfin: JellyfinRepo
+    fun playOffline(item: OfflineItem)
     fun loadUrl(url: String)
     fun showHome()
     fun navigate(input: String)
@@ -227,6 +232,11 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
         Screen.LOG -> {
             BackHandler { state.screen = Screen.SETTINGS }
             LogScreen(state)
+            return
+        }
+        Screen.JELLYFIN -> {
+            BackHandler { state.screen = Screen.HOME }
+            JellyfinScreen(state, controls)
             return
         }
         else -> Unit
@@ -392,12 +402,16 @@ private fun HomeTab(state: AppState, controls: GlassesControls) {
             }
         }
 
-        val tiles: List<Service?> = state.services + listOf(null) // null = "Local videos"
+        val tiles: List<Any> = state.services + listOf(VIDEOS_TILE, JELLYFIN_TILE)
         tiles.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { service ->
+                row.forEach { tile ->
                     Box(Modifier.weight(1f)) {
-                        if (service != null) ServiceTile(service, state, controls, connected) else VideosTile(state)
+                        when (tile) {
+                            is Service -> ServiceTile(tile, state, controls, connected)
+                            VIDEOS_TILE -> VideosTile(state)
+                            else -> JellyfinTile(state, controls)
+                        }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -460,6 +474,45 @@ private fun ServiceTile(service: Service, state: AppState, controls: GlassesCont
                 menu = false
                 state.editingService = service
             })
+        }
+    }
+}
+
+private const val VIDEOS_TILE = "tile:videos"
+private const val JELLYFIN_TILE = "tile:jellyfin"
+
+@Composable
+private fun JellyfinTile(state: AppState, controls: GlassesControls) {
+    val repo = controls.jellyfin
+    val ready = repo.items.count { it.status == OfflineItem.Status.DONE }
+    val loading = repo.items.count { it.status == OfflineItem.Status.DOWNLOADING }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Palette.Surface)
+            .clickable(onClickLabel = "Open Jellyfin offline") { state.screen = Screen.JELLYFIN }
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(Color(0xFF9B6BF2)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(AppIcons.Movie, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+        Column {
+            Text("Jellyfin offline", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(
+                when {
+                    repo.session == null -> "Sign in to download"
+                    loading > 0 -> "$ready ready · $loading downloading"
+                    else -> "$ready downloaded"
+                },
+                fontSize = 12.sp,
+                color = Palette.Muted,
+            )
         }
     }
 }
@@ -855,6 +908,26 @@ private fun MediaTab(state: AppState, controls: GlassesControls) {
         }
 
         state.videoTitle?.let { title -> NowPlaying(state, controls, title) }
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.Surface)
+                .clickable { state.screen = Screen.JELLYFIN }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Jellyfin offline", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${controls.jellyfin.items.count { it.status == OfflineItem.Status.DONE }} downloaded · browse and download",
+                    fontSize = 12.sp,
+                    color = Palette.Muted,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Palette.Muted)
+        }
 
         if (state.recentVideos.isNotEmpty()) {
             Text("Recent", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
