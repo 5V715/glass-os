@@ -95,6 +95,29 @@ class InputBridge(private val state: AppState) {
         val c = cursor ?: return
         c.visibility = if (state.pointerLocked) android.view.View.INVISIBLE else android.view.View.VISIBLE
         c.moveTo(cx, cy)
+        applyMagnifier()
+    }
+
+    /**
+     * Scales the page around the cursor. The point under the cursor stays put, so
+     * the cursor overlay needs no correction and moving it pans the zoomed view.
+     * Injected events are dispatched straight to the WebView in its own (unscaled)
+     * coordinates, so input mapping is unaffected.
+     */
+    fun applyMagnifier() {
+        val wv = webView ?: return
+        val m = state.magnification
+        if (m <= 1f) {
+            if (wv.scaleX != 1f) {
+                wv.scaleX = 1f
+                wv.scaleY = 1f
+            }
+            return
+        }
+        wv.pivotX = cx
+        wv.pivotY = cy
+        wv.scaleX = m
+        wv.scaleY = m
     }
 
     /** Relative movement from a captured mouse or the touchpad. */

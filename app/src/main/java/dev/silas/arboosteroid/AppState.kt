@@ -76,6 +76,9 @@ class AppState {
     var preferredModeKey by mutableStateOf("")
     var showCalendar by mutableStateOf(false)
 
+    /** Magnifier on the glasses: 1 = off. Zooms around the cursor. */
+    var magnification by mutableFloatStateOf(1f)
+
     // Local video playback
     var videoTitle by mutableStateOf<String?>(null)
     var videoPlaying by mutableStateOf(false)

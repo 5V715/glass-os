@@ -618,6 +618,20 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
             )
         }
 
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Magnifier", fontSize = 14.sp, color = Palette.Muted)
+            Box(Modifier.weight(1f)) {
+                val levels = listOf(1f, 1.5f, 2f, 3f)
+                Segmented(
+                    options = listOf("Off", "1.5×", "2×", "3×"),
+                    selected = levels.indexOf(state.magnification).coerceAtLeast(0),
+                ) {
+                    state.magnification = levels[it]
+                    bridge.applyMagnifier()
+                }
+            }
+        }
+
         if (state.showTouchpad) {
             Touchpad(
                 bridge,
