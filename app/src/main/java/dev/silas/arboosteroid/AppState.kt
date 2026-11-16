@@ -78,6 +78,10 @@ class AppState {
 
     /** Magnifier on the glasses: 1 = off. Zooms around the cursor. */
     var magnification by mutableFloatStateOf(1f)
+    /** Sharp = real page zoom (re-rendered text); otherwise a lens that scales the image around the cursor. */
+    var magnifierSharp by mutableStateOf(true)
+    /** Phone screen blacked out at minimum brightness; the whole screen acts as touchpad. */
+    var phoneDimmed by mutableStateOf(false)
 
     // Local video playback
     var videoTitle by mutableStateOf<String?>(null)
@@ -112,6 +116,7 @@ class AppState {
         forceTouchInput = p.getBoolean("forceTouchInput", false)
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
+        magnifierSharp = p.getBoolean("magnifierSharp", true)
     }
 
     fun save(context: Context) {
@@ -125,6 +130,7 @@ class AppState {
             .putBoolean("forceTouchInput", forceTouchInput)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
+            .putBoolean("magnifierSharp", magnifierSharp)
             .apply()
     }
 }

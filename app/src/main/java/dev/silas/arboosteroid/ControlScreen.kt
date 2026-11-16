@@ -126,6 +126,7 @@ interface GlassesControls {
     fun escapeGame()
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
+    fun setPhoneDimmed(dimmed: Boolean)
 
     fun pickVideo()
     fun playRecent(recent: RecentVideo)
@@ -205,6 +206,10 @@ private object AppIcons {
         "forward",
         "M12,5V1l5,5 -5,5V7c-3.31,0 -6,2.69 -6,6s2.69,6 6,6 6,-2.69 6,-6h2c0,4.42 -3.58,8 -8,8s-8,-3.58 -8,-8 3.58,-8 8,-8z",
     )
+    val ScreenOff = icon(
+        "screen_off",
+        "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14z",
+    )
     val Exit = icon(
         "exit",
         "M17,7l-1.41,1.41L18.17,11H8v2h10.17l-2.58,2.58L17,17l5,-5zM4,5h8V3H4c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h8v-2H4V5z",
@@ -216,6 +221,11 @@ private object AppIcons {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControls) {
+    if (state.phoneDimmed) {
+        BackHandler { controls.setPhoneDimmed(false) }
+        DimScreen(bridge) { controls.setPhoneDimmed(false) }
+        return
+    }
     state.signInService?.let { service ->
         SignInScreen(service, state, controls)
         return
@@ -648,7 +658,10 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Header("Control", subtitle, online = connected) {
-            SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SquareIconButton(AppIcons.ScreenOff, "Turn phone screen off", enabled = connected) { controls.setPhoneDimmed(true) }
+                SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
+            }
         }
 
         if (state.pointerLocked) {
@@ -681,6 +694,17 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
                 ) {
                     state.magnification = levels[it]
                     bridge.applyMagnifier()
+                }
+            }
+        }
+        if (state.magnification > 1f) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Style", fontSize = 14.sp, color = Palette.Muted)
+                Box(Modifier.weight(1f)) {
+                    Segmented(listOf("Sharp (page zoom)", "Lens (follows cursor)"), if (state.magnifierSharp) 0 else 1) {
+                        state.magnifierSharp = it == 0
+                        bridge.applyMagnifier()
+                    }
                 }
             }
         }
@@ -820,7 +844,26 @@ private fun Touchpad(bridge: InputBridge, modifier: Modifier) {
                 .clip(RoundedCornerShape(22.dp))
                 .background(Palette.Surface)
                 .border(1.dp, Palette.Surface2, RoundedCornerShape(22.dp))
-                .pointerInput(bridge) {
+                .touchpadGestures(bridge),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "Drag to move · tap to click\nTwo fingers: tap = right click, drag = scroll",
+                color = Palette.Muted,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+        ScrollStrip(bridge)
+    }
+}
+
+/**
+ * One finger: move. Tap: left click. Two-finger tap: right click. Two-finger drag: scroll.
+ * Optional long press (no movement, ~0.8 s) for [onLongPress].
+ */
+private fun Modifier.touchpadGestures(bridge: InputBridge, onLongPress: (() -> Unit)? = null) =
+    this.pointerInput(bridge, onLongPress) {
                     awaitEachGesture {
                         val first = awaitFirstDown(requireUnconsumed = false)
                         val start = first.uptimeMillis
@@ -844,20 +887,42 @@ private fun Touchpad(bridge: InputBridge, modifier: Modifier) {
                             end = event.changes.maxOf { it.uptimeMillis }
                             if (pressed.isEmpty()) break
                         }
-                        if (moved <= viewConfiguration.touchSlop && end - start < 300) {
+                        val still = moved <= viewConfiguration.touchSlop
+                        if (still && onLongPress != null && maxPointers == 1 && end - start >= 800) {
+                            onLongPress()
+                        } else if (still && end - start < 300) {
                             bridge.click(if (maxPointers >= 2) 2 else 0)
                         }
                     }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
+                }
+
+@Composable
+private fun DimScreen(bridge: InputBridge, onWake: () -> Unit) {
+    var hintVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(4000)
+        hintVisible = false
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .touchpadGestures(bridge, onLongPress = onWake),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (hintVisible) {
             Text(
-                "Drag to move · tap to click\nTwo fingers: tap = right click, drag = scroll",
-                color = Palette.Muted,
+                "Phone screen off · the whole screen is a touchpad\nLong-press to turn the screen back on",
+                color = Color(0xFF555A63),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+@Composable
+private fun ScrollStrip(bridge: InputBridge) {
         Box(
             Modifier
                 .width(52.dp)
@@ -884,7 +949,6 @@ private fun Touchpad(bridge: InputBridge, modifier: Modifier) {
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Palette.Muted)
             }
         }
-    }
 }
 
 // -------------------------------------------------------------- media tab
@@ -900,6 +964,10 @@ private fun MediaTab(state: AppState, controls: GlassesControls) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Header("Media", if (connected) null else "Glasses not connected", online = if (connected) null else false) {
+            if (connected) {
+                SquareIconButton(AppIcons.ScreenOff, "Turn phone screen off") { controls.setPhoneDimmed(true) }
+                Spacer(Modifier.width(8.dp))
+            }
             Button(onClick = controls::pickVideo, enabled = connected, shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))

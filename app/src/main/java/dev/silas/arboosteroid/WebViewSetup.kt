@@ -42,6 +42,10 @@ class JsBridge(
 
     @JavascriptInterface
     fun fakePointerLock(): Boolean = fakePointerLockEnabled
+
+    /** Page zoom for the sharp magnifier, read by the shim on every page load. */
+    @JavascriptInterface
+    fun pageZoom(): Float = if (state.magnifierSharp) state.magnification else 1f
 }
 
 object WebViewSetup {
