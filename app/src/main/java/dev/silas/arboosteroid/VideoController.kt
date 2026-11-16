@@ -1,0 +1,274 @@
+package dev.silas.arboosteroid
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.view.View
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+data class RecentVideo(val uri: String, val name: String, val positionMs: Long, val durationMs: Long)
+
+/**
+ * Plays local videos (picked via the system file picker) in a native
+ * ExoPlayer view on the glasses, on top of the WebView. Controlled from the phone.
+ */
+@OptIn(UnstableApi::class)
+class VideoController(private val context: Context, private val state: AppState) {
+    private var player: ExoPlayer? = null
+    private var presentation: GlassesPresentation? = null
+    private var currentUri: String? = null
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            state.videoPlaying = isPlaying
+            if (!isPlaying) saveProgress()
+        }
+
+        override fun onTracksChanged(tracks: Tracks) = updateTrackLabels()
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                state.log("video ended")
+                saveProgress(finished = true)
+                stop()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            state.log("video error: ${error.errorCodeName} ${error.message.orEmpty()}")
+        }
+    }
+
+    // ------------------------------------------------------------ lifecycle
+
+    fun attach(presentation: GlassesPresentation?) {
+        this.presentation = presentation
+        presentation?.playerView?.let { view ->
+            view.player = player
+            view.useController = true
+            view.controllerShowTimeoutMs = 2500
+            view.setShowNextButton(false)
+            view.setShowPreviousButton(false)
+            view.keepScreenOn = true
+        }
+        updateVisibility()
+        if (presentation == null) player?.pause() // glasses unplugged: don't keep playing on the phone
+    }
+
+    fun release() {
+        saveProgress()
+        player?.release()
+        player = null
+    }
+
+    private fun updateVisibility() {
+        val p = presentation ?: return
+        val active = state.videoTitle != null
+        p.playerView.visibility = if (active) View.VISIBLE else View.GONE
+        p.cursor.visibility = if (active) View.INVISIBLE else View.VISIBLE
+        // Pause page media/timers while the video covers it.
+        if (active) p.webView.onPause() else p.webView.onResume()
+    }
+
+    // ------------------------------------------------------------- playback
+
+    fun open(uri: Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val name = displayName(uri)
+        val recent = state.recentVideos.firstOrNull { it.uri == uri.toString() }
+        val resumeAt = recent?.positionMs?.takeIf { pos ->
+            pos > 5_000 && (recent.durationMs <= 0 || pos < recent.durationMs - 10_000)
+        } ?: 0L
+
+        val p = player ?: ExoPlayer.Builder(context).build().also {
+            it.addListener(listener)
+            player = it
+        }
+        presentation?.playerView?.player = p
+        p.setMediaItem(MediaItem.fromUri(uri), resumeAt)
+        p.prepare()
+        p.play()
+
+        currentUri = uri.toString()
+        state.videoTitle = name
+        state.log("video: $name${if (resumeAt > 0) " (resume at ${formatTime(resumeAt)})" else ""}")
+        remember(RecentVideo(uri.toString(), name, resumeAt, recent?.durationMs ?: 0))
+        updateVisibility()
+        showOsd()
+    }
+
+    fun playRecent(recent: RecentVideo) = open(Uri.parse(recent.uri))
+
+    fun togglePlay() {
+        val p = player ?: return
+        if (p.isPlaying) p.pause() else p.play()
+        showOsd()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val p = player ?: return
+        p.seekTo((p.currentPosition + deltaMs).coerceIn(0, p.duration.coerceAtLeast(0)))
+        showOsd()
+    }
+
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs.coerceAtLeast(0))
+        showOsd()
+    }
+
+    fun stop() {
+        saveProgress()
+        player?.stop()
+        player?.clearMediaItems()
+        currentUri = null
+        state.videoTitle = null
+        state.videoPlaying = false
+        updateVisibility()
+    }
+
+    val positionMs: Long get() = player?.currentPosition ?: 0
+    val durationMs: Long get() = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
+
+    private fun showOsd() {
+        presentation?.playerView?.showController()
+    }
+
+    // --------------------------------------------------------------- tracks
+
+    private fun groups(type: Int) = player?.currentTracks?.groups.orEmpty().filter { it.type == type && it.isSupported }
+
+    /** Cycles through audio tracks. */
+    fun cycleAudio() {
+        val p = player ?: return
+        val options = groups(C.TRACK_TYPE_AUDIO).flatMap { g -> (0 until g.length).map { g to it } }
+        if (options.size < 2) return
+        val current = options.indexOfFirst { (g, i) -> g.isTrackSelected(i) }
+        val (group, index) = options[(current + 1) % options.size]
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+            .build()
+        showOsd()
+    }
+
+    /** Cycles: off → each subtitle track → off. */
+    fun cycleSubtitles() {
+        val p = player ?: return
+        val options = groups(C.TRACK_TYPE_TEXT).flatMap { g -> (0 until g.length).map { g to it } }
+        if (options.isEmpty()) {
+            state.log("no subtitle tracks")
+            return
+        }
+        val disabled = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val current = if (disabled) -1 else options.indexOfFirst { (g, i) -> g.isTrackSelected(i) }
+        val next = current + 1
+        val builder = p.trackSelectionParameters.buildUpon()
+        if (next >= options.size) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val (group, index) = options[next]
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+        }
+        p.trackSelectionParameters = builder.build()
+        showOsd()
+    }
+
+    private fun updateTrackLabels() {
+        val p = player ?: return
+        fun label(type: Int): String? {
+            for (g in groups(type)) for (i in 0 until g.length) {
+                if (!g.isTrackSelected(i)) continue
+                val f = g.getTrackFormat(i)
+                val lang = f.language?.let { Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotBlank() }
+                val channels = if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 0) {
+                    when (f.channelCount) { 1 -> " mono"; 2 -> " stereo"; 6 -> " 5.1"; 8 -> " 7.1"; else -> " ${f.channelCount}ch" }
+                } else ""
+                return ((f.label ?: lang ?: "Track ${i + 1}") + channels).trim()
+            }
+            return null
+        }
+        state.audioTrackLabel = label(C.TRACK_TYPE_AUDIO)
+        state.subtitleTrackLabel =
+            if (p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) null else label(C.TRACK_TYPE_TEXT)
+        state.audioTrackCount = groups(C.TRACK_TYPE_AUDIO).sumOf { it.length }
+        state.subtitleTrackCount = groups(C.TRACK_TYPE_TEXT).sumOf { it.length }
+    }
+
+    // -------------------------------------------------------------- recents
+
+    private fun displayName(uri: Uri): String =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment ?: "Video"
+
+    private fun saveProgress(finished: Boolean = false) {
+        val uri = currentUri ?: return
+        val p = player ?: return
+        val existing = state.recentVideos.firstOrNull { it.uri == uri } ?: return
+        val duration = durationMs
+        remember(existing.copy(positionMs = if (finished) 0 else p.currentPosition, durationMs = duration))
+    }
+
+    private fun remember(video: RecentVideo) {
+        state.recentVideos.removeAll { it.uri == video.uri }
+        state.recentVideos.add(0, video)
+        while (state.recentVideos.size > MAX_RECENTS) state.recentVideos.removeAt(state.recentVideos.lastIndex)
+        persist()
+    }
+
+    private fun persist() {
+        val array = JSONArray()
+        state.recentVideos.forEach {
+            array.put(
+                JSONObject().put("uri", it.uri).put("name", it.name)
+                    .put("position", it.positionMs).put("duration", it.durationMs),
+            )
+        }
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("recentVideos", array.toString()).apply()
+    }
+
+    fun loadRecents() {
+        val raw = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("recentVideos", null) ?: return
+        runCatching {
+            val array = JSONArray(raw)
+            state.recentVideos.clear()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                state.recentVideos.add(
+                    RecentVideo(o.getString("uri"), o.getString("name"), o.optLong("position"), o.optLong("duration")),
+                )
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_RECENTS = 10
+
+        fun formatTime(ms: Long): String {
+            val total = (ms / 1000).coerceAtLeast(0)
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
+            return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+            else String.format(Locale.ROOT, "%d:%02d", m, s)
+        }
+    }
+}

@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.media3.ui.PlayerView
 
 /**
  * Fullscreen window on the glasses' display. It is deliberately NOT focusable:
@@ -27,6 +28,8 @@ class GlassesPresentation(outerContext: Context, display: Display) :
         private set
     lateinit var cursor: CursorView
         private set
+    lateinit var playerView: PlayerView
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,8 +40,16 @@ class GlassesPresentation(outerContext: Context, display: Display) :
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
         webView = GlassesWebView(context)
         cursor = CursorView(context)
+        playerView = PlayerView(context).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
         root.addView(
             webView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        root.addView(
+            playerView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         root.addView(cursor, FrameLayout.LayoutParams(CursorView.SIZE_PX, CursorView.SIZE_PX))

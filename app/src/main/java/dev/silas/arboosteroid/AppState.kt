@@ -62,6 +62,15 @@ class AppState {
     var forceTouchInput by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
 
+    // Local video playback
+    var videoTitle by mutableStateOf<String?>(null)
+    var videoPlaying by mutableStateOf(false)
+    var audioTrackLabel by mutableStateOf<String?>(null)
+    var subtitleTrackLabel by mutableStateOf<String?>(null)
+    var audioTrackCount by mutableStateOf(0)
+    var subtitleTrackCount by mutableStateOf(0)
+    val recentVideos = mutableStateListOf<RecentVideo>()
+
     val logLines = mutableStateListOf<String>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
 
