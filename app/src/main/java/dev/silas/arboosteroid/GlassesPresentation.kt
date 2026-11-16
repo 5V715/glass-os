@@ -21,8 +21,16 @@ import androidx.media3.ui.PlayerView
  * the phone activity keeps window focus (needed for pointer capture and the
  * soft keyboard) and all input is forwarded programmatically.
  */
-class GlassesPresentation(outerContext: Context, display: Display) :
+class GlassesPresentation(outerContext: Context, display: Display, private val initialModeId: Int = 0) :
     Presentation(outerContext, display) {
+
+    /** Requests a display mode (resolution/refresh rate) for the glasses; 0 = automatic. */
+    fun applyMode(modeId: Int) {
+        val w = window ?: return
+        val lp = w.attributes
+        lp.preferredDisplayModeId = modeId
+        w.attributes = lp
+    }
 
     lateinit var webView: GlassesWebView
         private set
@@ -54,6 +62,7 @@ class GlassesPresentation(outerContext: Context, display: Display) :
         )
         root.addView(cursor, FrameLayout.LayoutParams(CursorView.SIZE_PX, CursorView.SIZE_PX))
         setContentView(root)
+        if (initialModeId != 0) applyMode(initialModeId)
     }
 }
 

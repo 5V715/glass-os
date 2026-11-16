@@ -24,6 +24,45 @@
     log('pointerlockerror (try enabling "Fake pointer lock")');
   }, true);
 
+  // Keyboard Lock: browsers make Escape a hold-to-exit key while a page has it locked.
+  var kbLocked = false;
+  try {
+    if (navigator.keyboard && navigator.keyboard.lock) {
+      navigator.keyboard.lock = function (keys) {
+        kbLocked = !keys || keys.length === 0 || keys.indexOf('Escape') >= 0;
+        log('keyboard.lock (escape held: ' + kbLocked + ')');
+        return Promise.resolve();
+      };
+      navigator.keyboard.unlock = function () { kbLocked = false; };
+    }
+  } catch (e) {}
+
+  function releaseAll() {
+    var did = false;
+    if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); did = true; }
+    var fs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fs) {
+      try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+      did = true;
+    }
+    log('escape: ' + (did ? 'released pointer/fullscreen' : 'nothing to release'));
+  }
+
+  // Emulate the browser's own Escape handling (real browsers do this outside the page).
+  var escTimer = null;
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.repeat) return;
+    if (!document.pointerLockElement && !document.fullscreenElement) return;
+    if (kbLocked) {
+      escTimer = setTimeout(function () { escTimer = null; releaseAll(); }, 1500);
+    } else {
+      releaseAll();
+    }
+  }, true);
+  window.addEventListener('keyup', function (e) {
+    if (e.key === 'Escape' && escTimer) { clearTimeout(escTimer); escTimer = null; }
+  }, true);
+
   if (fake) {
     Object.defineProperty(Document.prototype, 'pointerLockElement', {
       configurable: true,
@@ -76,6 +115,7 @@
   var BIT = [1, 4, 2];
 
   window.__arb = {
+    escape: releaseAll,
     move: function (dx, dy, x, y) {
       setPos(x, y);
       var t = target();
@@ -98,6 +138,38 @@
     wheel: function (dx, dy, x, y) {
       setPos(x, y);
       target().dispatchEvent(new WheelEvent('wheel', init({ deltaX: dx, deltaY: dy, deltaMode: 0 })));
+    }
+  };
+
+  // ---- Gamepad: real gamepads if the WebView reports any, otherwise a virtual
+  // standard-mapping pad fed from the app (window.__arb.pad).
+  var vpad = null;
+  var nativeGetGamepads = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : null;
+  function nativePads() {
+    try { return nativeGetGamepads ? Array.prototype.slice.call(nativeGetGamepads() || []) : []; } catch (e) { return []; }
+  }
+  navigator.getGamepads = function () {
+    var list = nativePads();
+    var hasNative = list.some(function (g) { return g; });
+    if (!hasNative && vpad) return [vpad, null, null, null];
+    while (list.length < 4) list.push(null);
+    return list;
+  };
+  function makeButton(v) { return { pressed: v > 0.5, touched: v > 0.05, value: v }; }
+  window.__arbPad = function (id, buttons, axes) {
+    var fresh = !vpad;
+    vpad = {
+      id: id, index: 0, connected: true, mapping: 'standard',
+      timestamp: performance.now(),
+      buttons: buttons.map(makeButton),
+      axes: axes.slice(),
+      vibrationActuator: null, hapticActuators: []
+    };
+    if (fresh && !nativePads().some(function (g) { return g; })) {
+      var ev = new Event('gamepadconnected');
+      Object.defineProperty(ev, 'gamepad', { value: vpad });
+      window.dispatchEvent(ev);
+      log('virtual gamepad connected: ' + id);
     }
   };
 
