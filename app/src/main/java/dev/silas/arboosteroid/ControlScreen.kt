@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -41,7 +42,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 interface GlassesControls {
@@ -77,6 +81,17 @@ interface GlassesControls {
     fun stopCapture()
     fun toggleSoftKeyboard()
     fun webSettingsChanged()
+
+    fun pickVideo()
+    fun playRecent(recent: RecentVideo)
+    fun videoTogglePlay()
+    fun videoSeekBy(deltaMs: Long)
+    fun videoSeekTo(positionMs: Long)
+    fun videoCycleAudio()
+    fun videoCycleSubtitles()
+    fun videoStop()
+    fun videoPositionMs(): Long
+    fun videoDurationMs(): Long
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -126,6 +141,8 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
             }
 
             Services(state, controls, connected)
+
+            Media(state, controls, connected)
 
             if (state.showSettings) Settings(state, bridge, controls)
 
@@ -260,6 +277,88 @@ private fun Services(state: AppState, controls: GlassesControls, connected: Bool
     }
     OutlinedButton(onClick = { state.editingService = Service(ServiceStore.newId(), "", "") }) {
         Text("+ Add service")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Media(state: AppState, controls: GlassesControls, connected: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Local videos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = controls::pickVideo, enabled = connected) { Text("Open video") }
+    }
+    val title = state.videoTitle
+    if (title != null) {
+        var position by remember { mutableLongStateOf(0L) }
+        var duration by remember { mutableLongStateOf(0L) }
+        var dragging by remember { mutableStateOf<Float?>(null) }
+        LaunchedEffect(title) {
+            while (true) {
+                position = controls.videoPositionMs()
+                duration = controls.videoDurationMs()
+                delay(500)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Playing on glasses", style = MaterialTheme.typography.labelSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                Slider(
+                    value = dragging ?: fraction,
+                    onValueChange = { dragging = it },
+                    onValueChangeFinished = {
+                        dragging?.let { controls.videoSeekTo((it * duration).toLong()) }
+                        dragging = null
+                    },
+                    enabled = duration > 0,
+                )
+                Row {
+                    Text(VideoController.formatTime(position), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("-" + VideoController.formatTime(duration - position), style = MaterialTheme.typography.bodySmall)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    FilledTonalButton(onClick = { controls.videoSeekBy(-10_000) }) { Text("-10 s") }
+                    Button(onClick = controls::videoTogglePlay) { Text(if (state.videoPlaying) "Pause" else "Play") }
+                    FilledTonalButton(onClick = { controls.videoSeekBy(30_000) }) { Text("+30 s") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = controls::videoCycleAudio, enabled = state.audioTrackCount > 1) {
+                        Text("Audio: ${state.audioTrackLabel ?: "–"}", maxLines = 1)
+                    }
+                    OutlinedButton(onClick = controls::videoCycleSubtitles, enabled = state.subtitleTrackCount > 0) {
+                        Text("Subtitles: ${state.subtitleTrackLabel ?: "Off"}", maxLines = 1)
+                    }
+                    TextButton(onClick = controls::videoStop) { Text("Stop") }
+                }
+            }
+        }
+    }
+    state.recentVideos.take(5).forEach { recent ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = connected) { controls.playRecent(recent) }
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(recent.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val detail = when {
+                    recent.positionMs > 5_000 -> "Resume at ${VideoController.formatTime(recent.positionMs)}"
+                    recent.durationMs > 0 -> VideoController.formatTime(recent.durationMs)
+                    else -> ""
+                }
+                if (detail.isNotEmpty()) {
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("▶", color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

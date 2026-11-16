@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -33,6 +34,11 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private lateinit var inputMonitor: PhysicalInputMonitor
 
     private var presentation: GlassesPresentation? = null
+    private lateinit var video: VideoController
+
+    private val videoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) video.open(uri)
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDisplay()
@@ -49,6 +55,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
         displayManager = getSystemService(DisplayManager::class.java)
         bridge = InputBridge(state)
+        video = VideoController(this, state)
+        video.loadRecents()
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
 
         captureView = CaptureView(this).apply {
@@ -93,6 +101,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         displayManager.unregisterDisplayListener(displayListener)
         inputMonitor.stop()
         closePresentation()
+        video.release()
         super.onDestroy()
     }
 
@@ -125,6 +134,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         jsBridge.fakePointerLockEnabled = state.fakePointerLock
         WebViewSetup.configure(p.webView, state, jsBridge)
         bridge.attach(p.webView, p.cursor)
+        video.attach(p)
         p.webView.loadUrl(HomePage.URL)
     }
 
@@ -136,6 +146,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private fun closePresentation() {
         val p = presentation ?: return
         presentation = null
+        video.attach(null)
         bridge.detach()
         state.pointerLocked = false
         runCatching { p.webView.destroy() }
@@ -248,6 +259,17 @@ class MainActivity : ComponentActivity(), GlassesControls {
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (imeVisible) keyboardSink.hideKeyboard() else keyboardSink.post { keyboardSink.showKeyboard() }
     }
+
+    override fun pickVideo() = videoPicker.launch(arrayOf("video/*"))
+    override fun playRecent(recent: RecentVideo) = video.playRecent(recent)
+    override fun videoTogglePlay() = video.togglePlay()
+    override fun videoSeekBy(deltaMs: Long) = video.seekBy(deltaMs)
+    override fun videoSeekTo(positionMs: Long) = video.seekTo(positionMs)
+    override fun videoCycleAudio() = video.cycleAudio()
+    override fun videoCycleSubtitles() = video.cycleSubtitles()
+    override fun videoStop() = video.stop()
+    override fun videoPositionMs(): Long = video.positionMs
+    override fun videoDurationMs(): Long = video.durationMs
 
     override fun webSettingsChanged() {
         val wv = presentation?.webView ?: return
