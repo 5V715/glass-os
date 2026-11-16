@@ -102,12 +102,18 @@ object WebViewSetup {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 val host = request.origin.host.orEmpty()
-                if (host == "boosteroid.com" || host.endsWith(".boosteroid.com")) {
-                    state.log("granting ${request.resources.joinToString()} to $host")
-                    request.grant(request.resources)
+                val granted = if (host == "boosteroid.com" || host.endsWith(".boosteroid.com")) {
+                    request.resources.toList()
                 } else {
+                    // DRM (Widevine) for streaming services; camera/mic stay blocked.
+                    request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+                }
+                if (granted.isEmpty()) {
                     state.log("denying ${request.resources.joinToString()} to $host")
                     request.deny()
+                } else {
+                    state.log("granting ${granted.joinToString()} to $host")
+                    request.grant(granted.toTypedArray())
                 }
             }
 
@@ -162,13 +168,21 @@ object WebViewSetup {
     }
 
     /** Desktop Chrome UA so the site serves the full browser client instead of an "install the app" page. */
-    fun applyUserAgent(webView: WebView, state: AppState) {
+    fun applyUserAgent(webView: WebView, state: AppState, mode: UaMode = UaMode.DEFAULT) {
         val base = defaultUserAgent ?: webView.settings.userAgentString
-        webView.settings.userAgentString = if (state.desktopUserAgent) {
-            val chrome = Regex("Chrome/([\\d.]+)").find(base)?.groupValues?.get(1) ?: "130.0.0.0"
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
-        } else {
-            base
+        val chrome = Regex("Chrome/([\\d.]+)").find(base)?.groupValues?.get(1) ?: "130.0.0.0"
+        val effective = if (mode == UaMode.DEFAULT) (if (state.desktopUserAgent) UaMode.DESKTOP else UaMode.MOBILE) else mode
+        val ua = when (effective) {
+            UaMode.DESKTOP -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
+            // Default WebView UA minus the "wv" / "Version/4.0" markers that identify an embedded browser.
+            UaMode.MOBILE -> base.replace("; wv)", ")").replace(" Version/4.0", "")
+            UaMode.TV -> TV_USER_AGENT
+            UaMode.DEFAULT -> base
         }
+        if (webView.settings.userAgentString != ua) webView.settings.userAgentString = ua
     }
+
+    /** YouTube's TV ("Leanback") interface is only served to TV-like user agents. */
+    private const val TV_USER_AGENT =
+        "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)"
 }

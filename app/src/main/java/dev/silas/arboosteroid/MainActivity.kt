@@ -35,6 +35,13 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     private var presentation: GlassesPresentation? = null
     private lateinit var video: VideoController
+    private lateinit var gamepad: GamepadBridge
+    private var currentUaMode = UaMode.DEFAULT
+
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        state.log("calendar permission: $granted")
+        applyCalendarSetting(granted)
+    }
 
     private val videoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) video.open(uri)
@@ -57,6 +64,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
         bridge = InputBridge(state)
         video = VideoController(this, state)
         video.loadRecents()
+        gamepad = GamepadBridge(state)
+        if (state.showCalendar) applyCalendarSetting(CalendarSource.hasPermission(this))
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
 
         captureView = CaptureView(this).apply {
@@ -69,7 +78,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         keyboardSink = KeyboardSinkView(this, bridge)
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = appColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     ControlScreen(state, bridge, this@MainActivity)
                 }
@@ -112,15 +121,18 @@ class MainActivity : ComponentActivity(), GlassesControls {
         val current = presentation
         if (current != null && display != null && current.display.displayId == display.displayId) {
             state.displayInfo = describe(display)
+            updateModes(display)
             return
         }
         closePresentation()
         if (display == null) {
             state.displayInfo = null
+            state.displayModes.clear()
             state.log("no external display")
             return
         }
-        val p = GlassesPresentation(this, display)
+        updateModes(display)
+        val p = GlassesPresentation(this, display, state.preferredModeId)
         try {
             p.show()
         } catch (e: WindowManager.InvalidDisplayException) {
@@ -134,8 +146,51 @@ class MainActivity : ComponentActivity(), GlassesControls {
         jsBridge.fakePointerLockEnabled = state.fakePointerLock
         WebViewSetup.configure(p.webView, state, jsBridge)
         bridge.attach(p.webView, p.cursor)
+        gamepad.attach(p.webView)
         video.attach(p)
+        currentUaMode = UaMode.DEFAULT
         p.webView.loadUrl(HomePage.URL)
+    }
+
+    private fun updateModes(display: android.view.Display) {
+        val active = display.mode.modeId
+        val modes = display.supportedModes
+            .map { ModeInfo(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate, it.modeId == active) }
+            .sortedWith(compareByDescending<ModeInfo> { it.width * it.height }.thenByDescending { it.refreshRate })
+        if (modes != state.displayModes.toList()) {
+            state.displayModes.clear()
+            state.displayModes.addAll(modes)
+            state.log("display modes: " + modes.joinToString { it.label })
+        }
+        // Mode ids are per connection, so the preference is stored as "WxH@Hz".
+        state.preferredModeId = modes.firstOrNull { modeKey(it) == state.preferredModeKey }?.id ?: 0
+    }
+
+    private fun modeKey(m: ModeInfo) = "${m.width}x${m.height}@${Math.round(m.refreshRate)}"
+
+    override fun setDisplayMode(modeId: Int) {
+        state.preferredModeId = modeId
+        state.preferredModeKey = state.displayModes.firstOrNull { it.id == modeId }?.let(::modeKey) ?: ""
+        state.save(this)
+        presentation?.applyMode(modeId)
+        state.log("display mode → ${state.displayModes.firstOrNull { it.id == modeId }?.label ?: "automatic"}")
+    }
+
+    override fun setShowCalendar(enabled: Boolean) {
+        if (enabled && !CalendarSource.hasPermission(this)) {
+            calendarPermission.launch(android.Manifest.permission.READ_CALENDAR)
+            return
+        }
+        applyCalendarSetting(enabled)
+    }
+
+    private fun applyCalendarSetting(enabled: Boolean) {
+        state.showCalendar = enabled
+        state.save(this)
+        val appContext = applicationContext
+        HomePage.calendarProvider = if (enabled) ({ CalendarSource.upcoming(appContext) }) else null
+        val wv = presentation?.webView
+        if (wv != null && HomePage.isHome(wv.url)) wv.reload()
     }
 
     private fun describe(display: android.view.Display): String {
@@ -147,6 +202,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         val p = presentation ?: return
         presentation = null
         video.attach(null)
+        gamepad.attach(null)
         bridge.detach()
         state.pointerLocked = false
         runCatching { p.webView.destroy() }
@@ -155,7 +211,14 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     // ------------------------------------------------------------ keyboard
 
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (state.videoTitle == null && gamepad.handleMotion(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (state.signInService == null && state.videoTitle == null && gamepad.handleKey(event)) return true
+        if (state.videoTitle != null && handleVideoKey(event)) return true
         if (bridge.hasTarget && isPhysicalKeyboard(event)) {
             // Right Ctrl releases mouse capture (like a VM host key).
             if (event.keyCode == KeyEvent.KEYCODE_CTRL_RIGHT && state.captureActive) {
@@ -171,6 +234,31 @@ class MainActivity : ComponentActivity(), GlassesControls {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Keyboard and controller shortcuts while a video plays on the glasses. */
+    private fun handleVideoKey(event: KeyEvent): Boolean {
+        if (state.phoneNeedsKeyboard) return false
+        val handled = when (event.keyCode) {
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B,
+            -> true
+            else -> false
+        }
+        if (!handled) return false
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> video.togglePlay()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND -> video.seekBy(-10_000)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> video.seekBy(30_000)
+            KeyEvent.KEYCODE_BUTTON_Y -> video.cycleSubtitles()
+            KeyEvent.KEYCODE_BUTTON_X -> video.cycleAudio()
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> video.stop()
+        }
+        return true
+    }
+
     private fun isPhysicalKeyboard(event: KeyEvent): Boolean {
         val device = event.device ?: return false
         return !device.isVirtual && device.isExternal &&
@@ -184,11 +272,26 @@ class MainActivity : ComponentActivity(), GlassesControls {
         presentation?.webView?.loadUrl(url)
     }
 
-    override fun showHome() = loadUrl(HomePage.URL)
+    override fun showHome() {
+        useUa(UaMode.DEFAULT)
+        loadUrl(HomePage.URL)
+    }
+
+    private fun useUa(mode: UaMode) {
+        val wv = presentation?.webView ?: return
+        if (mode == currentUaMode) return
+        currentUaMode = mode
+        WebViewSetup.applyUserAgent(wv, state, mode)
+    }
+
+    override fun escapeGame() {
+        presentation?.webView?.evaluateJavascript("window.__arb&&__arb.escape()", null)
+    }
 
     override fun navigate(input: String) {
         val url = ServiceStore.resolveInput(input) ?: return
         state.log("go to $url")
+        useUa(UaMode.DEFAULT)
         loadUrl(url)
     }
 
@@ -204,6 +307,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     override fun openService(service: Service) {
         state.log("open ${service.name} on glasses")
+        if (state.videoTitle != null) video.stop()
+        useUa(service.userAgent)
         loadUrl(service.url)
     }
 
@@ -274,7 +379,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     override fun webSettingsChanged() {
         val wv = presentation?.webView ?: return
         jsBridge.fakePointerLockEnabled = state.fakePointerLock
-        WebViewSetup.applyUserAgent(wv, state)
+        WebViewSetup.applyUserAgent(wv, state, currentUaMode)
         state.save(this)
         wv.reload()
     }

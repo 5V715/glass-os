@@ -26,6 +26,12 @@ enum class MouseMode(val label: String) {
     SCRIPT("Script"),
 }
 
+enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG }
+
+data class ModeInfo(val id: Int, val width: Int, val height: Int, val refreshRate: Float, val active: Boolean) {
+    val label: String get() = "$width×$height · ${Math.round(refreshRate)} Hz"
+}
+
 /** All UI-observable state. Mutate on the main thread only. */
 class AppState {
     var url by mutableStateOf(DEFAULT_URL)
@@ -43,7 +49,7 @@ class AppState {
     var addressBarFocused by mutableStateOf(false)
 
     val phoneNeedsKeyboard: Boolean
-        get() = signInService != null || editingService != null || showSettings || addressBarFocused
+        get() = signInService != null || editingService != null || screen == Screen.SETTINGS || addressBarFocused
     var displayInfo by mutableStateOf<String?>(null)
     var sensitivity by mutableFloatStateOf(1f)
     var touchSensitivity by mutableFloatStateOf(1.5f)
@@ -60,7 +66,15 @@ class AppState {
 
     /** Show touchpad / soft keyboard even when physical devices are attached. */
     var forceTouchInput by mutableStateOf(false)
-    var showSettings by mutableStateOf(false)
+    var screen by mutableStateOf(Screen.HOME)
+    var gamepadActive by mutableStateOf(false)
+
+    /** Supported modes of the glasses' display; 0 = automatic. */
+    val displayModes = mutableStateListOf<ModeInfo>()
+    var preferredModeId by mutableStateOf(0)
+    /** Remembered as WxH@Hz because mode ids change between connections. */
+    var preferredModeKey by mutableStateOf("")
+    var showCalendar by mutableStateOf(false)
 
     // Local video playback
     var videoTitle by mutableStateOf<String?>(null)
@@ -93,6 +107,8 @@ class AppState {
         fakePointerLock = p.getBoolean("fakePointerLock", true)
         desktopUserAgent = p.getBoolean("desktopUserAgent", true)
         forceTouchInput = p.getBoolean("forceTouchInput", false)
+        preferredModeKey = p.getString("preferredModeKey", "") ?: ""
+        showCalendar = p.getBoolean("showCalendar", false)
     }
 
     fun save(context: Context) {
@@ -104,6 +120,8 @@ class AppState {
             .putBoolean("fakePointerLock", fakePointerLock)
             .putBoolean("desktopUserAgent", desktopUserAgent)
             .putBoolean("forceTouchInput", forceTouchInput)
+            .putString("preferredModeKey", preferredModeKey)
+            .putBoolean("showCalendar", showCalendar)
             .apply()
     }
 }
