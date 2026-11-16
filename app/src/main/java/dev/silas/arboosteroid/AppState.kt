@@ -1,0 +1,85 @@
+package dev.silas.arboosteroid
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+const val DEFAULT_URL = "https://cloud.boosteroid.com/"
+private const val TAG = "ArBoosteroid"
+private const val MAX_LOG_LINES = 200
+
+enum class MouseMode(val label: String) {
+    /** Script events while the page holds pointer lock, native Android events otherwise. */
+    AUTO("Auto"),
+
+    /** Always inject Android MotionEvents into the WebView (trusted events). */
+    NATIVE("Native"),
+
+    /** Always dispatch synthetic DOM events via JavaScript. */
+    SCRIPT("Script"),
+}
+
+/** All UI-observable state. Mutate on the main thread only. */
+class AppState {
+    var url by mutableStateOf(DEFAULT_URL)
+    var displayInfo by mutableStateOf<String?>(null)
+    var sensitivity by mutableFloatStateOf(1f)
+    var touchSensitivity by mutableFloatStateOf(1.5f)
+    var mouseMode by mutableStateOf(MouseMode.AUTO)
+    var pointerLocked by mutableStateOf(false)
+    var captureActive by mutableStateOf(false)
+    var fakePointerLock by mutableStateOf(true)
+    var desktopUserAgent by mutableStateOf(true)
+
+    /** Detected physical input devices (updated by the InputDeviceListener). */
+    var physicalMouse by mutableStateOf(false)
+    var physicalKeyboard by mutableStateOf(false)
+    var physicalDevicesSummary by mutableStateOf("none")
+
+    /** Show touchpad / soft keyboard even when physical devices are attached. */
+    var forceTouchInput by mutableStateOf(false)
+    var showSettings by mutableStateOf(false)
+
+    val logLines = mutableStateListOf<String>()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+
+    val showTouchpad: Boolean get() = forceTouchInput || !physicalMouse
+    val showSoftKeyboard: Boolean get() = forceTouchInput || !physicalKeyboard
+
+    fun log(message: String) {
+        Log.d(TAG, message)
+        logLines.add("${timeFormat.format(Date())} $message")
+        while (logLines.size > MAX_LOG_LINES) logLines.removeAt(0)
+    }
+
+    fun load(context: Context) {
+        val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        url = p.getString("url", DEFAULT_URL) ?: DEFAULT_URL
+        sensitivity = p.getFloat("sensitivity", 1f)
+        touchSensitivity = p.getFloat("touchSensitivity", 1.5f)
+        mouseMode = runCatching { MouseMode.valueOf(p.getString("mouseMode", null) ?: "") }
+            .getOrDefault(MouseMode.AUTO)
+        fakePointerLock = p.getBoolean("fakePointerLock", true)
+        desktopUserAgent = p.getBoolean("desktopUserAgent", true)
+        forceTouchInput = p.getBoolean("forceTouchInput", false)
+    }
+
+    fun save(context: Context) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("url", url)
+            .putFloat("sensitivity", sensitivity)
+            .putFloat("touchSensitivity", touchSensitivity)
+            .putString("mouseMode", mouseMode.name)
+            .putBoolean("fakePointerLock", fakePointerLock)
+            .putBoolean("desktopUserAgent", desktopUserAgent)
+            .putBoolean("forceTouchInput", forceTouchInput)
+            .apply()
+    }
+}

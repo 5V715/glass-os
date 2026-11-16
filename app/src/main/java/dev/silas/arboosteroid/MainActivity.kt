@@ -1,0 +1,201 @@
+package dev.silas.arboosteroid
+
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.Modifier
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.layout.fillMaxSize
+
+class MainActivity : ComponentActivity(), GlassesControls {
+    private val state = AppState()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private lateinit var displayManager: DisplayManager
+    private lateinit var bridge: InputBridge
+    private lateinit var jsBridge: JsBridge
+    private lateinit var captureView: CaptureView
+    private lateinit var keyboardSink: KeyboardSinkView
+    private lateinit var inputMonitor: PhysicalInputMonitor
+
+    private var presentation: GlassesPresentation? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshDisplay()
+        override fun onDisplayRemoved(displayId: Int) = refreshDisplay()
+        override fun onDisplayChanged(displayId: Int) = refreshDisplay()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        state.load(this)
+
+        displayManager = getSystemService(DisplayManager::class.java)
+        bridge = InputBridge(state)
+        jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
+
+        captureView = CaptureView(this).apply {
+            onCapturedEvent = bridge::handleCapturedEvent
+            onCaptureChanged = { has ->
+                state.captureActive = has
+                state.log("mouse capture: $has")
+            }
+        }
+        keyboardSink = KeyboardSinkView(this, bridge)
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(Modifier.fillMaxSize()) {
+                    ControlScreen(state, bridge, this@MainActivity)
+                }
+            }
+        }
+        // Tiny invisible helper views outside the Compose tree.
+        addContentView(captureView, ViewGroup.LayoutParams(1, 1))
+        addContentView(keyboardSink, ViewGroup.LayoutParams(1, 1))
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val wv = presentation?.webView
+                if (wv != null && wv.canGoBack()) wv.goBack() else moveTaskToBack(true)
+            }
+        })
+
+        inputMonitor = PhysicalInputMonitor(this, state)
+        inputMonitor.start()
+        displayManager.registerDisplayListener(displayListener, mainHandler)
+        refreshDisplay()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        state.save(this)
+    }
+
+    override fun onDestroy() {
+        displayManager.unregisterDisplayListener(displayListener)
+        inputMonitor.stop()
+        closePresentation()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------- display
+
+    private fun refreshDisplay() {
+        val display = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+        val current = presentation
+        if (current != null && display != null && current.display.displayId == display.displayId) {
+            state.displayInfo = describe(display)
+            return
+        }
+        closePresentation()
+        if (display == null) {
+            state.displayInfo = null
+            state.log("no external display")
+            return
+        }
+        val p = GlassesPresentation(this, display)
+        try {
+            p.show()
+        } catch (e: WindowManager.InvalidDisplayException) {
+            state.log("cannot show on display ${display.displayId}: ${e.message}")
+            return
+        }
+        presentation = p
+        state.displayInfo = describe(display)
+        state.log("glasses connected: ${state.displayInfo}")
+
+        jsBridge.fakePointerLockEnabled = state.fakePointerLock
+        WebViewSetup.configure(p.webView, state, jsBridge)
+        bridge.attach(p.webView, p.cursor)
+        p.webView.loadUrl(state.url)
+    }
+
+    private fun describe(display: android.view.Display): String {
+        val mode = display.mode
+        return "${display.name} ${mode.physicalWidth}×${mode.physicalHeight} @${mode.refreshRate.toInt()} Hz"
+    }
+
+    private fun closePresentation() {
+        val p = presentation ?: return
+        presentation = null
+        bridge.detach()
+        state.pointerLocked = false
+        runCatching { p.webView.destroy() }
+        runCatching { p.dismiss() }
+    }
+
+    // ------------------------------------------------------------ keyboard
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (bridge.hasTarget && isPhysicalKeyboard(event)) {
+            // Right Ctrl releases mouse capture (like a VM host key).
+            if (event.keyCode == KeyEvent.KEYCODE_CTRL_RIGHT && state.captureActive) {
+                if (event.action == KeyEvent.ACTION_UP) stopCapture()
+                return true
+            }
+            // While the URL field has focus and the mouse isn't captured, let the phone UI have the keys.
+            if (state.captureActive || !state.showSettings) {
+                bridge.key(event)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun isPhysicalKeyboard(event: KeyEvent): Boolean {
+        val device = event.device ?: return false
+        return !device.isVirtual && device.isExternal &&
+            device.supportsSource(InputDevice.SOURCE_KEYBOARD) &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
+
+    // ------------------------------------------------------ GlassesControls
+
+    override fun loadUrl(url: String) {
+        presentation?.webView?.loadUrl(url)
+    }
+
+    override fun reload() {
+        presentation?.webView?.reload()
+    }
+
+    override fun goBack() {
+        presentation?.webView?.let { if (it.canGoBack()) it.goBack() }
+    }
+
+    override fun startCapture() {
+        captureView.startCapture()
+    }
+
+    override fun stopCapture() {
+        captureView.stopCapture()
+    }
+
+    override fun toggleSoftKeyboard() {
+        val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (imeVisible) keyboardSink.hideKeyboard() else keyboardSink.post { keyboardSink.showKeyboard() }
+    }
+
+    override fun webSettingsChanged() {
+        val wv = presentation?.webView ?: return
+        jsBridge.fakePointerLockEnabled = state.fakePointerLock
+        WebViewSetup.applyUserAgent(wv, state)
+        state.save(this)
+        wv.reload()
+    }
+}
