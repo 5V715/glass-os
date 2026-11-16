@@ -8,6 +8,9 @@ and turns the phone into the input controller.
 
 - The glasses show a **Home** launcher with a clock and a tile for each service.
   Open a tile with the touchpad/mouse, or with the arrow keys and Enter.
+- **Free browsing:** the address bar on the phone takes URLs or search terms
+  (DuckDuckGo). The glasses Home screen has its own search box too.
+  *Save as service* turns the current page into a Home tile.
 - Add, edit and delete services on the phone under *Services*. Presets are
   available for Jellyfin, Boosteroid and YouTube.
 - **Sign in on phone** opens the service in a WebView on the phone screen.

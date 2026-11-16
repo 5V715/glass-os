@@ -40,8 +40,10 @@ class AppState {
     var editingService by mutableStateOf<Service?>(null)
 
     /** True while a phone-side text UI needs the physical keyboard. */
+    var addressBarFocused by mutableStateOf(false)
+
     val phoneNeedsKeyboard: Boolean
-        get() = signInService != null || editingService != null || showSettings
+        get() = signInService != null || editingService != null || showSettings || addressBarFocused
     var displayInfo by mutableStateOf<String?>(null)
     var sensitivity by mutableFloatStateOf(1f)
     var touchSensitivity by mutableFloatStateOf(1.5f)

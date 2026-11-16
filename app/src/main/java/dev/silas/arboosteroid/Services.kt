@@ -32,6 +32,18 @@ object ServiceStore {
 
     fun newId(): String = UUID.randomUUID().toString()
 
+    const val SEARCH_URL = "https://duckduckgo.com/?q="
+
+    /** Address-bar logic: URL as-is, bare host gets https://, everything else is a search. */
+    fun resolveInput(input: String): String? {
+        val t = input.trim()
+        if (t.isEmpty()) return null
+        if (t.startsWith("http://") || t.startsWith("https://")) return t
+        val looksLikeHost = !t.contains(' ') &&
+            (t.contains('.') || t.startsWith("localhost") || t.contains(':'))
+        return if (looksLikeHost) "https://$t" else SEARCH_URL + java.net.URLEncoder.encode(t, "UTF-8")
+    }
+
     /** Adds https:// when the user typed a bare host like "jellyfin.example.com:8096". */
     fun normalizeUrl(input: String): String {
         val trimmed = input.trim()
@@ -102,9 +114,14 @@ object HomePage {
   .host { font-size: 14px; color: #8a8a8a; margin-top: 4px; max-width: 180px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: #8a8a8a; font-size: 20px; }
+  #search { margin-bottom: 40px; }
+  #q { width: 560px; font-size: 22px; padding: 14px 22px; border-radius: 999px; border: none;
+    background: #1c1c1c; color: #f2f2f2; outline: none; }
+  #q:focus { box-shadow: 0 0 0 3px #4f7cff; }
 </style>
 </head><body>
 <div id="clock"></div><div id="date"></div>
+<form id="search"><input id="q" type="text" placeholder="Search or enter address" autocomplete="off"></form>
 <div class="grid">
 $tiles
 </div>
@@ -118,10 +135,21 @@ $empty
       d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   tick(); setInterval(tick, 10000);
+  document.getElementById('search').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var t = document.getElementById('q').value.trim();
+    if (!t) return;
+    var url;
+    if (/^https?:\/\//.test(t)) url = t;
+    else if (t.indexOf(' ') < 0 && (t.indexOf('.') >= 0 || t.indexOf(':') >= 0 || t.indexOf('localhost') === 0)) url = 'https://' + t;
+    else url = '__SEARCH__' + encodeURIComponent(t);
+    location.href = url;
+  });
   // Arrow-key navigation between tiles (phone key row / physical keyboard).
   var tiles = Array.prototype.slice.call(document.querySelectorAll('.tile'));
   if (tiles.length) tiles[0].focus();
   document.addEventListener('keydown', function (e) {
+    if (document.activeElement && document.activeElement.id === 'q') return;
     var i = tiles.indexOf(document.activeElement);
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') i = Math.min(tiles.length - 1, i + 1);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') i = Math.max(0, i - 1);
@@ -131,6 +159,6 @@ $empty
   });
 </script>
 </body></html>
-""".trimIndent()
+""".trimIndent().replace("__SEARCH__", ServiceStore.SEARCH_URL)
     }
 }

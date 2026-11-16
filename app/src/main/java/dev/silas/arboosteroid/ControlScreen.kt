@@ -48,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +64,8 @@ import java.util.Locale
 interface GlassesControls {
     fun loadUrl(url: String)
     fun showHome()
+    fun navigate(input: String)
+    fun saveCurrentAsService()
     fun openService(service: Service)
     fun signIn(service: Service)
     fun finishSignIn(openOnGlasses: Boolean)
@@ -102,6 +107,8 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Status(state, bridge)
+
+            AddressBar(state, controls, connected)
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.physicalMouse) {
@@ -183,6 +190,47 @@ private fun Settings(state: AppState, bridge: InputBridge, controls: GlassesCont
     SwitchRow("Fake pointer lock (reloads)", state.fakePointerLock) {
         state.fakePointerLock = it
         controls.webSettingsChanged()
+    }
+}
+
+@Composable
+private fun AddressBar(state: AppState, controls: GlassesControls, connected: Boolean) {
+    var input by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val go = {
+        controls.navigate(input)
+        input = ""
+        focusManager.clearFocus()
+    }
+    val current = state.glassesUrl?.takeUnless { HomePage.isHome(it) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            placeholder = { Text("Search or enter address", maxLines = 1) },
+            singleLine = true,
+            enabled = connected,
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { state.addressBarFocused = it.isFocused },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { go() }),
+        )
+        Button(onClick = go, enabled = connected && input.isNotBlank()) { Text("Go") }
+    }
+    if (current != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                current,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = { input = current }) { Text("Edit") }
+            TextButton(onClick = controls::saveCurrentAsService) { Text("Save as service") }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package dev.silas.arboosteroid
 
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -173,6 +174,22 @@ class MainActivity : ComponentActivity(), GlassesControls {
     }
 
     override fun showHome() = loadUrl(HomePage.URL)
+
+    override fun navigate(input: String) {
+        val url = ServiceStore.resolveInput(input) ?: return
+        state.log("go to $url")
+        loadUrl(url)
+    }
+
+    override fun saveCurrentAsService() {
+        val wv = presentation?.webView ?: return
+        val url = wv.url ?: return
+        if (HomePage.isHome(url)) return
+        val name = wv.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+            ?: Uri.parse(url).host.orEmpty()
+        // Opens the dialog prefilled so the name can be tidied before saving.
+        state.editingService = Service(ServiceStore.newId(), name.take(40), url)
+    }
 
     override fun openService(service: Service) {
         state.log("open ${service.name} on glasses")
