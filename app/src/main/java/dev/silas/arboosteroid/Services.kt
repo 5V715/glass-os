@@ -161,13 +161,16 @@ object HomePage {
   .bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none;
     background: linear-gradient(160deg, #06202b 0%, #04121a 45%, #071a2e 100%); }
   .pool { position: absolute; border-radius: 50%; will-change: transform, opacity; }
-  .p1 { left: -15%; top: -45%; width: 85%; height: 105%; background: radial-gradient(closest-side, rgba(22,120,140,.55), transparent); animation: d1 60s ease-in-out infinite alternate; }
-  .p2 { left: 44%; top: 36%; width: 78%; height: 97%; background: radial-gradient(closest-side, rgba(30,70,150,.45), transparent); animation: d2 80s ease-in-out infinite alternate; }
-  .p3 { left: -9%; top: 53%; width: 62%; height: 78%; background: radial-gradient(closest-side, rgba(14,110,95,.40), transparent); animation: d3 70s ease-in-out infinite alternate; }
-  @keyframes d1 { from { transform: translate(0,0) scale(1); opacity: .85 } to { transform: translate(12%,8%) scale(1.15); opacity: 1 } }
-  @keyframes d2 { from { transform: translate(0,0) scale(1.1); opacity: 1 } to { transform: translate(-14%,-7%) scale(.95); opacity: .7 } }
-  @keyframes d3 { from { transform: translate(0,0) scale(.95); opacity: .6 } to { transform: translate(11%,-10%) scale(1.1); opacity: .95 } }
-  @media (prefers-reduced-motion: reduce) { .pool { animation: none } }
+  /* Display glasses show dark tones as see-through, so the pools need real brightness to be visible. */
+  .bg { animation: hue 45s ease-in-out infinite alternate; }
+  .p1 { left: -15%; top: -45%; width: 85%; height: 105%; background: radial-gradient(closest-side, rgba(36,170,190,.75), transparent); animation: d1 28s ease-in-out infinite alternate; }
+  .p2 { left: 44%; top: 36%; width: 78%; height: 97%; background: radial-gradient(closest-side, rgba(60,110,220,.65), transparent); animation: d2 36s ease-in-out infinite alternate; }
+  .p3 { left: -9%; top: 53%; width: 62%; height: 78%; background: radial-gradient(closest-side, rgba(30,170,135,.6), transparent); animation: d3 32s ease-in-out infinite alternate; }
+  @keyframes d1 { from { transform: translate(0,0) scale(1); opacity: .7 } to { transform: translate(22%,14%) scale(1.3); opacity: 1 } }
+  @keyframes d2 { from { transform: translate(0,0) scale(1.2); opacity: 1 } to { transform: translate(-24%,-12%) scale(.9); opacity: .6 } }
+  @keyframes d3 { from { transform: translate(0,0) scale(.9); opacity: .5 } to { transform: translate(20%,-18%) scale(1.25); opacity: 1 } }
+  @keyframes hue { from { filter: hue-rotate(-12deg) } to { filter: hue-rotate(18deg) } }
+  @media (prefers-reduced-motion: reduce) { .pool, .bg { animation-duration: 120s; } }
 
   .glass { background: linear-gradient(180deg, rgba(170,225,255,.11), rgba(170,225,255,.05));
     border: 1px solid rgba(170,225,255,.16); box-shadow: inset 0 1px 0 rgba(170,225,255,.12), 0 20px 50px rgba(0,0,0,.35);
@@ -228,6 +231,10 @@ $tiles
     document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   tick(); setInterval(tick, 10000);
+  try {
+    if (window.ARB) ARB.log('home: reduced motion=' + matchMedia('(prefers-reduced-motion: reduce)').matches +
+      ', animations=' + document.getAnimations().length);
+  } catch (e) {}
   document.getElementById('search').addEventListener('submit', function (e) {
     e.preventDefault();
     var t = document.getElementById('q').value.trim();

@@ -60,6 +60,7 @@ class InputBridge(private val state: AppState) {
     }
 
     fun detach() {
+        main.removeCallbacks(hideCursor)
         appliedPageZoom = 1f
         appliedLens = 1f
         main.removeCallbacks(flushRunnable)
@@ -93,10 +94,21 @@ class InputBridge(private val state: AppState) {
         updateCursor()
     }
 
+    private val hideCursor = Runnable {
+        cursor?.animate()?.alpha(0f)?.setDuration(400)?.start()
+    }
+
     private fun updateCursor() {
         val c = cursor ?: return
         c.visibility = if (state.pointerLocked) android.view.View.INVISIBLE else android.view.View.VISIBLE
         c.moveTo(cx, cy)
+        // Show on movement, fade out after 3 s of no movement.
+        if (c.alpha < 1f) {
+            c.animate().cancel()
+            c.alpha = 1f
+        }
+        main.removeCallbacks(hideCursor)
+        main.postDelayed(hideCursor, 3000)
         applyMagnifier()
     }
 

@@ -59,7 +59,18 @@ class VideoController(private val context: Context, private val state: AppState)
             }
         }
 
-        override fun onTracksChanged(tracks: Tracks) = updateTrackLabels()
+        override fun onTracksChanged(tracks: Tracks) {
+            updateTrackLabels()
+            tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    state.log(
+                        "audio track: ${f.sampleMimeType} ${f.channelCount}ch ${f.language ?: ""} " +
+                            if (g.isTrackSupported(i)) "supported" else "NOT SUPPORTED",
+                    )
+                }
+            }
+        }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
@@ -134,7 +145,15 @@ class VideoController(private val context: Context, private val state: AppState)
         showOsd()
     }
 
-    private fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(context).build().also {
+    /**
+     * Platform decoders first; FFmpeg (AC3, E-AC3, DTS, TrueHD, …) for audio formats the
+     * phone has no decoder for — common in MKV movies, which otherwise play without sound.
+     */
+    private fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(
+        context,
+        androidx.media3.exoplayer.DefaultRenderersFactory(context)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON),
+    ).build().also {
         it.addListener(listener)
         player = it
     }
