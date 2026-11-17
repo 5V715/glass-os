@@ -810,7 +810,6 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
     val subtitle = buildString {
         append(page)
         if (state.pointerLocked) append(" · pointer locked")
-        if (state.pageFullscreen) append(" · fullscreen")
         if (state.gamepadActive) append(" · controller")
     }
     Column(
@@ -826,11 +825,11 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
             }
         }
 
-        if (state.pointerLocked || state.pageFullscreen) {
+        if (state.pointerLocked) {
             Banner(
                 icon = AppIcons.Exit,
-                title = if (state.pointerLocked) "A game has the pointer" else "Page is in fullscreen",
-                detail = "Esc exits (hold 1.5 s if the game locks the keyboard)",
+                title = "A game has the pointer",
+                detail = "Esc releases it (hold 1.5 s if the game locks the keyboard)",
                 button = "Exit game focus",
                 onClick = controls::escapeGame,
             )
@@ -1549,7 +1548,7 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                     controls.webSettingsChanged()
                 }
                 Divider()
-                SwitchItem("Fake pointer lock & fullscreen", "Needed for mouse-look and a reliable exit in games · reloads", state.fakePointerLock) {
+                SwitchItem("Fake pointer lock", "Needed for mouse-look in games · reloads", state.fakePointerLock) {
                     state.fakePointerLock = it
                     controls.webSettingsChanged()
                 }
