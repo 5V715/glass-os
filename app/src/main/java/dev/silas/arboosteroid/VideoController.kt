@@ -105,8 +105,8 @@ class VideoController(private val context: Context, private val state: AppState)
         override fun seekToFraction(fraction: Float) = seekTo((durationMs * fraction).toLong())
         override fun togglePlay() = this@VideoController.togglePlay()
         override fun next() { onNext?.invoke() }
-        override fun cycleAudio() = this@VideoController.cycleAudio()
-        override fun cycleSubtitles() = this@VideoController.cycleSubtitles()
+        override fun trackOptions(type: Int) = this@VideoController.trackOptions(type)
+        override fun selectTrack(type: Int, index: Int) = this@VideoController.selectTrack(type, index)
         override fun close() = stop()
     }
 
@@ -307,6 +307,44 @@ class VideoController(private val context: Context, private val state: AppState)
     // --------------------------------------------------------------- tracks
 
     private fun groups(type: Int) = player?.currentTracks?.groups.orEmpty().filter { it.type == type && it.isSupported }
+
+    data class TrackOption(val label: String, val selected: Boolean)
+
+    private fun trackLabel(f: androidx.media3.common.Format, i: Int, type: Int): String {
+        val lang = f.language?.let { Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotBlank() }
+        val channels = if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 0) {
+            when (f.channelCount) { 1 -> " mono"; 2 -> " stereo"; 6 -> " 5.1"; 8 -> " 7.1"; else -> " ${f.channelCount}ch" }
+        } else ""
+        val name = listOfNotNull(f.label, lang?.takeIf { f.label == null || !f.label!!.contains(it, true) }).joinToString(" · ")
+        return (name.ifEmpty { "Track ${i + 1}" } + channels).trim()
+    }
+
+    /** Choices for a picker: audio tracks, or "Off" followed by the subtitle tracks. */
+    fun trackOptions(type: Int): List<TrackOption> {
+        val p = player ?: return emptyList()
+        val textOff = type == C.TRACK_TYPE_TEXT && p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val tracks = groups(type).flatMap { g ->
+            (0 until g.length).map { i -> TrackOption(trackLabel(g.getTrackFormat(i), i, type), !textOff && g.isTrackSelected(i)) }
+        }
+        if (type != C.TRACK_TYPE_TEXT) return tracks
+        return listOf(TrackOption("Off", tracks.none { it.selected })) + tracks
+    }
+
+    /** Selects option [index] of [trackOptions] (for subtitles, 0 = off). */
+    fun selectTrack(type: Int, index: Int) {
+        val p = player ?: return
+        val options = groups(type).flatMap { g -> (0 until g.length).map { g to it } }
+        val builder = p.trackSelectionParameters.buildUpon()
+        val trackIndex = if (type == C.TRACK_TYPE_TEXT) index - 1 else index
+        if (type == C.TRACK_TYPE_TEXT && trackIndex < 0) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val (group, i) = options.getOrNull(trackIndex) ?: return
+            builder.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+        }
+        p.trackSelectionParameters = builder.build()
+        showOsd()
+    }
 
     /** Cycles through audio tracks. */
     fun cycleAudio() {

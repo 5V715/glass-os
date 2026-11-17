@@ -150,13 +150,16 @@ class InputBridge(private val state: AppState) {
 
     private var appliedPageZoom = 1f
 
-    /** Count of forwarded input events, shown as a rate by the debug overlay. */
+    /** Count of forwarded input events for the debug overlay; only counted while it runs. */
     @Volatile
     var inputEvents = 0L
 
+    @Volatile
+    var countInput = false
+
     /** Relative movement from a captured mouse or the touchpad. */
     fun moveRelative(dx: Float, dy: Float, fromTouch: Boolean = false) {
-        inputEvents++
+        if (countInput) inputEvents++
         val wv = webView ?: return
         val gain = if (fromTouch) state.touchSensitivity else state.sensitivity
         val mx = dx * gain
@@ -221,7 +224,7 @@ class InputBridge(private val state: AppState) {
 
     /** [domButton]: 0 = left, 1 = middle, 2 = right. */
     fun button(domButton: Int, down: Boolean) {
-        inputEvents++
+        if (countInput) inputEvents++
         if (routeToVideo(down)) return
         val wv = webView ?: return
         if (flushScheduled) {
@@ -346,7 +349,7 @@ class InputBridge(private val state: AppState) {
     // ------------------------------------------------------------- keyboard
 
     fun key(event: KeyEvent) {
-        inputEvents++
+        if (countInput) inputEvents++
         val wv = webView ?: return
         if (!wv.hasFocus()) wv.requestFocus()
         wv.dispatchKeyEvent(KeyEvent(event))

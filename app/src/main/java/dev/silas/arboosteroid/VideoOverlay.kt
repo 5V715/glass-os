@@ -25,13 +25,13 @@ class VideoOverlay(context: Context, private val actions: Actions) : FrameLayout
         fun seekToFraction(fraction: Float)
         fun togglePlay()
         fun next()
-        fun cycleAudio()
-        fun cycleSubtitles()
+        fun trackOptions(type: Int): List<VideoController.TrackOption>
+        fun selectTrack(type: Int, index: Int)
         fun close()
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val hide = Runnable { animate().alpha(0f).setDuration(400).withEndAction { visibility = GONE }.start() }
+    private val hide = Runnable { if (picker.visibility == VISIBLE) return@Runnable; animate().alpha(0f).setDuration(400).withEndAction { visibility = GONE }.start() }
 
     private val title = text(30f, bold = true)
     private val upNext = text(18f, alpha = 0.7f)
@@ -44,6 +44,21 @@ class VideoOverlay(context: Context, private val actions: Actions) : FrameLayout
     private val subsButton: TextView
 
     private val font: Typeface? = runCatching { context.resources.getFont(R.font.sora) }.getOrNull()
+
+    /** Track picker (dropdown-style list) for audio or subtitles, shown above the controls. */
+    private val pickerList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val pickerTitle = text(24f, bold = true)
+    private val picker = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = GONE
+        setPadding(dp(24), dp(20), dp(24), dp(20))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(30).toFloat()
+            setColor(0xF00A2530.toInt())
+            setStroke(dp(1), 0x59AAE1FF)
+        }
+        isClickable = true
+    }
 
     init {
         visibility = GONE
@@ -87,9 +102,9 @@ class VideoOverlay(context: Context, private val actions: Actions) : FrameLayout
         buttons.addView(button("+30 s") { actions.seekBy(30_000) })
         nextButton = button("Next ›") { actions.next() }
         buttons.addView(nextButton)
-        audioButton = button("Audio") { actions.cycleAudio() }
+        audioButton = button("Audio") { openPicker(androidx.media3.common.C.TRACK_TYPE_AUDIO, "Audio") }
         buttons.addView(audioButton)
-        subsButton = button("Subtitles") { actions.cycleSubtitles() }
+        subsButton = button("Subtitles") { openPicker(androidx.media3.common.C.TRACK_TYPE_TEXT, "Subtitles") }
         buttons.addView(subsButton)
         buttons.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         buttons.addView(button("✕  Close") { actions.close() })
@@ -100,6 +115,48 @@ class VideoOverlay(context: Context, private val actions: Actions) : FrameLayout
         addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(48), 0, dp(48), dp(40))
         })
+
+        picker.addView(pickerTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+        val scroll = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = true; addView(pickerList) }
+        picker.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(picker, LayoutParams(dp(640), LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply {
+            topMargin = dp(40)
+        })
+    }
+
+    private fun openPicker(type: Int, label: String) {
+        val options = actions.trackOptions(type)
+        if (options.isEmpty()) return
+        pickerTitle.text = label
+        pickerList.removeAllViews()
+        options.forEachIndexed { i, o ->
+            val row = button((if (o.selected) "✓  " else "     ") + o.label, primary = o.selected) {
+                actions.selectTrack(type, i)
+                closePicker()
+            }.apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(72)).apply { bottomMargin = dp(10) }
+            }
+            pickerList.addView(row)
+        }
+        pickerList.addView(button("Cancel") { closePicker() }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(72))
+        })
+        // Keep the list within the screen: at most ~60 % of the height, scrolling beyond.
+        val maxH = (height * 0.62f).toInt().coerceAtLeast(dp(300))
+        val rows = options.size + 1
+        picker.layoutParams = (picker.layoutParams as LayoutParams).apply {
+            height = if (rows * dp(82) + dp(100) > maxH) maxH else LayoutParams.WRAP_CONTENT
+        }
+        picker.visibility = VISIBLE
+        poke()
+    }
+
+    private fun closePicker() {
+        picker.visibility = GONE
+        poke()
     }
 
     /** Shows the panel and restarts the auto-hide timer. */
@@ -113,6 +170,7 @@ class VideoOverlay(context: Context, private val actions: Actions) : FrameLayout
 
     fun hideNow() {
         main.removeCallbacks(hide)
+        picker.visibility = GONE
         visibility = GONE
     }
 
