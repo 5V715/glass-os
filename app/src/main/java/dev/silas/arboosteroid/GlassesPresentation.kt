@@ -42,6 +42,8 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
         private set
     lateinit var notifications: NotificationOverlay
         private set
+    lateinit var debug: DebugOverlayView
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +68,8 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
         )
         notifications = NotificationOverlay(context)
         root.addView(notifications, NotificationOverlay.layoutParams(context))
+        debug = DebugOverlayView(context).apply { visibility = View.GONE }
+        root.addView(debug, DebugOverlayView.layoutParams(context))
         root.addView(cursor, FrameLayout.LayoutParams(CursorView.SIZE_PX, CursorView.SIZE_PX))
         setContentView(root)
         if (initialModeId != 0) applyMode(initialModeId)

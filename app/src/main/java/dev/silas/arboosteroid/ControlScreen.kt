@@ -136,6 +136,7 @@ interface GlassesControls {
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
     fun setGlassNotifications(enabled: Boolean)
+    fun setDebugOverlay(enabled: Boolean)
     fun setSearchEngine(name: String, custom: String)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
     /** Shows the full-screen intro first unless the user opted out. */
@@ -1609,6 +1610,16 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
 
             Caption("Diagnostics")
             Group {
+                SwitchItem(
+                    "Debug overlay on the glasses",
+                    if (state.debugOverlay) {
+                        "On · fps, frame times, stream, video, input, CPU, network, battery. Reload a page to see its WebRTC stream stats"
+                    } else {
+                        "Off · live performance stats in the top-left corner"
+                    },
+                    state.debugOverlay,
+                ) { controls.setDebugOverlay(it) }
+                Divider()
                 Row(
                     Modifier
                         .fillMaxWidth()

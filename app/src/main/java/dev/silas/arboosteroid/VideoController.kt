@@ -152,6 +152,29 @@ class VideoController(private val context: Context, private val state: AppState)
         if (presentation == null) player?.pause() // glasses unplugged: don't keep playing on the phone
     }
 
+    /** Lines for the debug overlay while a video is loaded. */
+    fun debugStats(): List<String> {
+        val p = player ?: return emptyList()
+        if (p.playbackState == Player.STATE_IDLE || p.mediaItemCount == 0) return emptyList()
+        val lines = mutableListOf<String>()
+        p.videoFormat?.let { f ->
+            val fps = if (f.frameRate > 0) String.format(java.util.Locale.ROOT, " %.2f fps", f.frameRate) else ""
+            val codec = (f.codecs ?: f.sampleMimeType ?: "").removePrefix("video/")
+            val rate = if (f.bitrate > 0) "  ${f.bitrate / 1000} kbit/s" else ""
+            lines += "${f.width}×${f.height}$fps  $codec$rate"
+        }
+        p.videoDecoderCounters?.let { c ->
+            c.ensureUpdated()
+            lines += "rendered ${c.renderedOutputBufferCount}  dropped ${c.droppedBufferCount}  skipped ${c.skippedOutputBufferCount}"
+        }
+        p.audioFormat?.let { a ->
+            val codec = (a.codecs ?: a.sampleMimeType ?: "").removePrefix("audio/")
+            lines += "audio $codec  ${a.channelCount} ch  ${a.sampleRate} Hz"
+        }
+        lines += "buffered ${p.totalBufferedDuration / 1000} s  ${if (p.isPlaying) "playing" else "paused"}"
+        return lines
+    }
+
     fun release() {
         stopReporting()
         saveProgress()
