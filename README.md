@@ -1,4 +1,4 @@
-# AR Boosteroid
+# Glass OS
 
 Android app that shows web services such as Boosteroid and Jellyfin full-screen on display glasses
 (built for the RayNeo Air 4 Pro, should work with any USB-C DisplayPort glasses)
