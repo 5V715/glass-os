@@ -75,6 +75,9 @@ class AppState {
     /** Remembered as WxH@Hz because mode ids change between connections. */
     var preferredModeKey by mutableStateOf("")
     var showCalendar by mutableStateOf(false)
+    /** Search engine name from ServiceStore.searchEngines, or "Custom". */
+    var searchEngine by mutableStateOf("DuckDuckGo")
+    var customSearch by mutableStateOf("")
 
     /** Magnifier on the glasses: 1 = off. Zooms around the cursor. */
     var magnification by mutableFloatStateOf(1f)
@@ -121,6 +124,8 @@ class AppState {
         forceTouchInput = p.getBoolean("forceTouchInput", false)
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
+        searchEngine = p.getString("searchEngine", "DuckDuckGo") ?: "DuckDuckGo"
+        customSearch = p.getString("customSearch", "") ?: ""
         magnifierFollow = p.getBoolean("magnifierFollow", true)
         skipDimIntro = p.getBoolean("skipDimIntro", false)
     }
@@ -136,6 +141,8 @@ class AppState {
             .putBoolean("forceTouchInput", forceTouchInput)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
+            .putString("searchEngine", searchEngine)
+            .putString("customSearch", customSearch)
             .putBoolean("magnifierFollow", magnifierFollow)
             .putBoolean("skipDimIntro", skipDimIntro)
             .apply()
