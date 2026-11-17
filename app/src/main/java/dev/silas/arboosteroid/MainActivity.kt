@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         }
         closePresentation()
         if (display == null) {
-            if (state.phoneDimmed) setPhoneDimmed(false)
+            if (state.phoneDimmed) setPhoneDimmed(false, false)
             state.displayInfo = null
             state.displayModes.clear()
             state.log("no external display")
@@ -190,8 +190,15 @@ class MainActivity : ComponentActivity(), GlassesControls {
      * so "screen off" = black UI at minimum backlight with hidden system bars. On OLED phones
      * black pixels are unlit, so this is close to off.
      */
-    override fun setPhoneDimmed(dimmed: Boolean) {
+    override fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean) {
+        val changed = state.phoneDimmed != dimmed || (dimmed && state.pocketMode != pocket)
         state.phoneDimmed = dimmed
+        state.pocketMode = dimmed && pocket
+        if (changed) window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        if (!dimmed) {
+            volumeDown.clear()
+            mainHandler.removeCallbacks(exitDimmed)
+        }
         val lp = window.attributes
         lp.screenBrightness = if (dimmed) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = lp
@@ -202,7 +209,42 @@ class MainActivity : ComponentActivity(), GlassesControls {
         } else {
             insets.show(WindowInsetsCompat.Type.systemBars())
         }
-        state.log(if (dimmed) "phone screen off" else "phone screen on")
+        state.log(
+            when {
+                !dimmed -> "phone screen on"
+                pocket -> "pocket mode (touch disabled)"
+                else -> "phone screen off (touchpad active)"
+            },
+        )
+    }
+
+    /** Volume keys currently held while the screen is off; both held for 1 s exits. */
+    private val volumeDown = mutableSetOf<Int>()
+    private val exitDimmed = Runnable { setPhoneDimmed(false, false) }
+
+    private fun handleDimmedVolume(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
+                volumeDown += code
+                if (volumeDown.size == 2) {
+                    mainHandler.postDelayed(exitDimmed, 1000)
+                } else {
+                    val audio = getSystemService(android.media.AudioManager::class.java)
+                    audio.adjustStreamVolume(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        if (code == KeyEvent.KEYCODE_VOLUME_UP) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER,
+                        0, // no on-screen volume panel
+                    )
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                volumeDown -= code
+                mainHandler.removeCallbacks(exitDimmed)
+            }
+        }
+        return true
     }
 
     override fun setShowCalendar(enabled: Boolean) {
@@ -246,6 +288,9 @@ class MainActivity : ComponentActivity(), GlassesControls {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Screen off: volume keys still change the volume (without the bright on-screen panel);
+        // holding both for 1 s turns the screen back on.
+        if (state.phoneDimmed && handleDimmedVolume(event)) return true
         if (state.signInService == null && state.videoTitle == null && gamepad.handleKey(event)) return true
         if (state.videoTitle != null && handleVideoKey(event)) return true
         if (bridge.hasTarget && isPhysicalKeyboard(event)) {

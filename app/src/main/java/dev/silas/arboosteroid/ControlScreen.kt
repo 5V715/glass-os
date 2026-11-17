@@ -135,7 +135,7 @@ interface GlassesControls {
     fun escapeGame()
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
-    fun setPhoneDimmed(dimmed: Boolean)
+    fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
 
     fun pickVideo()
     fun playRecent(recent: RecentVideo)
@@ -295,8 +295,10 @@ private object AppIcons {
 @Composable
 fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControls) {
     if (state.phoneDimmed) {
-        BackHandler { controls.setPhoneDimmed(false) }
-        DimScreen(bridge) { controls.setPhoneDimmed(false) }
+        // Back does nothing while the screen is off (a pocket can trigger it);
+        // exit is the same in both modes: hold both volume buttons for 1 s.
+        BackHandler { }
+        DimScreen(bridge, pocket = state.pocketMode)
         return
     }
     Box(Modifier.fillMaxSize()) {
@@ -809,7 +811,7 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
     ) {
         Header("Control", subtitle, online = connected) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SquareIconButton(AppIcons.ScreenOff, "Turn phone screen off", enabled = connected) { controls.setPhoneDimmed(true) }
+                ScreenOffButton(controls, enabled = connected)
                 SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
             }
         }
@@ -1046,24 +1048,81 @@ private fun Modifier.touchpadGestures(bridge: InputBridge, onLongPress: (() -> U
                     }
                 }
 
+/** Screen-off button with a choice between touchpad mode and pocket mode. */
 @Composable
-private fun DimScreen(bridge: InputBridge, onWake: () -> Unit) {
+private fun ScreenOffButton(controls: GlassesControls, enabled: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SquareIconButton(AppIcons.ScreenOff, "Turn phone screen off", enabled = enabled) { menu = true }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Screen off")
+                        Text("Black screen stays a touchpad", fontSize = 12.sp, color = Palette.Muted)
+                    }
+                },
+                onClick = {
+                    menu = false
+                    controls.setPhoneDimmed(true, pocket = false)
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Pocket mode")
+                        Text("Touch disabled · mouse, keyboard, controller still work", fontSize = 12.sp, color = Palette.Muted)
+                    }
+                },
+                onClick = {
+                    menu = false
+                    controls.setPhoneDimmed(true, pocket = true)
+                },
+            )
+            Text(
+                "Exit either: hold both volume buttons for 1 s",
+                fontSize = 12.sp,
+                color = Palette.Muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DimScreen(bridge: InputBridge, pocket: Boolean) {
     var hintVisible by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        delay(4000)
+        delay(5000)
         hintVisible = false
     }
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .touchpadGestures(bridge, onLongPress = onWake),
+            .then(
+                if (pocket) {
+                    // Swallow every touch so nothing reaches the UI underneath.
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                } else {
+                    Modifier.touchpadGestures(bridge)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (hintVisible) {
             Text(
-                "Phone screen off · the whole screen is a touchpad\nLong-press to turn the screen back on",
-                color = Color(0xFF555A63),
+                (if (pocket) "Pocket mode · touch disabled" else "Screen off · the whole screen is a touchpad") +
+                    "\nHold both volume buttons for 1 s to turn the screen back on",
+                color = Color(0xFF4A5560),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
             )
@@ -1115,7 +1174,7 @@ private fun MediaTab(state: AppState, controls: GlassesControls) {
     ) {
         Header("Media", if (connected) null else "Glasses not connected", online = if (connected) null else false) {
             if (connected) {
-                SquareIconButton(AppIcons.ScreenOff, "Turn phone screen off") { controls.setPhoneDimmed(true) }
+                ScreenOffButton(controls, enabled = true)
                 Spacer(Modifier.width(8.dp))
             }
             Button(onClick = controls::pickVideo, enabled = connected, shape = RoundedCornerShape(12.dp)) {
