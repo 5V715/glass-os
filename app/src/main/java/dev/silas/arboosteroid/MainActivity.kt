@@ -73,8 +73,14 @@ class MainActivity : ComponentActivity(), GlassesControls {
         video.loadRecents()
         gamepad = GamepadBridge(state)
         jellyfin = JellyfinRepo(this) { state.log(it) }
+        HomePage.offlineProvider = { offlineEntries() }
+        applySearchEngine()
         if (state.showCalendar) applyCalendarSetting(CalendarSource.hasPermission(this))
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
+        jsBridge.onPlayOffline = { kind, id ->
+            // Only the app's own pages (Home / Offline) may start playback.
+            if (HomePage.isLocalPage(presentation?.webView?.url)) playFromGlasses(kind, id)
+        }
 
         captureView = CaptureView(this).apply {
             onCapturedEvent = bridge::handleCapturedEvent
@@ -458,6 +464,61 @@ class MainActivity : ComponentActivity(), GlassesControls {
         val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (imeVisible) keyboardSink.hideKeyboard() else keyboardSink.post { keyboardSink.showKeyboard() }
+    }
+
+    /** Snapshot of downloaded/recent videos for the glasses offline library (IO thread). */
+    private fun offlineEntries(): List<HomePage.OfflineEntry> {
+        val done = jellyfin.items.toList().filter { it.status == OfflineItem.Status.DONE }
+        fun entry(i: OfflineItem, group: String) = HomePage.OfflineEntry(
+            id = i.id,
+            title = if (i.type == "Episode") i.label else i.name,
+            subtitle = if (i.type == "Episode") i.seriesName.orEmpty() else if (i.played) "Watched" else "Movie",
+            group = group,
+            coverId = i.id,
+            fallbackCoverId = i.seriesId,
+            progress = i.progressFraction,
+            wide = i.type == "Episode",
+            kind = "jellyfin",
+        )
+        val continueWatching = done.filter { it.positionTicks > 0 }.map { entry(it, "Continue watching") }
+        val movies = done.filter { it.type != "Episode" && it.positionTicks == 0L }.sortedBy { it.name }.map { entry(it, "Movies") }
+        val series = done.filter { it.type == "Episode" && it.positionTicks == 0L }
+            .sortedWith(compareBy({ it.seriesName }, { it.season ?: 0 }, { it.episode ?: 0 }))
+            .map { entry(it, it.seriesName ?: "Series") }
+        val local = state.recentVideos.toList().map {
+            HomePage.OfflineEntry(
+                id = it.uri, title = it.name,
+                subtitle = if (it.positionMs > 5_000) "Resume at ${VideoController.formatTime(it.positionMs)}" else "Local video",
+                group = "Local videos", coverId = "", fallbackCoverId = null,
+                progress = if (it.durationMs > 0) it.positionMs.toFloat() / it.durationMs else 0f,
+                wide = true, kind = "local",
+            )
+        }
+        return continueWatching + movies + series + local
+    }
+
+    private fun playFromGlasses(kind: String, id: String) {
+        when (kind) {
+            "jellyfin" -> jellyfin.items.firstOrNull { it.id == id }?.let { playOffline(it) }
+            "local" -> state.recentVideos.firstOrNull { it.uri == id }?.let { video.playRecent(it) }
+        }
+    }
+
+    override fun setSearchEngine(name: String, custom: String) {
+        state.searchEngine = name
+        state.customSearch = custom
+        state.save(this)
+        applySearchEngine()
+        val wv = presentation?.webView
+        if (wv != null && HomePage.isHome(wv.url)) wv.reload()
+    }
+
+    private fun applySearchEngine() {
+        ServiceStore.searchTemplate = if (state.searchEngine == "Custom" && "%s" in state.customSearch) {
+            state.customSearch.trim()
+        } else {
+            ServiceStore.searchEngines.firstOrNull { it.first == state.searchEngine }?.second ?: ServiceStore.searchEngines.first().second
+        }
     }
 
     override fun playOffline(item: OfflineItem) {

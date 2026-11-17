@@ -70,6 +70,10 @@ object Covers {
         }
     }
 
+    /** Stored cover file (downloaded items first, then browse cache), or null. */
+    fun storedFile(context: Context, id: String): File? =
+        sequenceOf(file(context, id, true), file(context, id, false)).firstOrNull { it.exists() && it.length() > 0 }
+
     fun forget(context: Context, id: String) {
         file(context, id, true).delete()
         memory.remove(id)

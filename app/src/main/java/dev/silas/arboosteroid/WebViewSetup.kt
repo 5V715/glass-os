@@ -26,6 +26,15 @@ class JsBridge(
 ) {
     private val main = Handler(Looper.getMainLooper())
 
+    /** Set by the activity; only honoured while the glasses show one of the app's own pages. */
+    @Volatile
+    var onPlayOffline: ((kind: String, id: String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun playOffline(kind: String, id: String) {
+        main.post { onPlayOffline?.invoke(kind, id) }
+    }
+
     @JavascriptInterface
     fun onPointerLock(locked: Boolean) {
         main.post { onPointerLockChanged(locked) }
@@ -144,6 +153,17 @@ object WebViewSetup {
                 "text/html", "utf-8",
                 ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
             )
+            path == "/offline" -> WebResourceResponse(
+                "text/html", "utf-8",
+                ByteArrayInputStream(HomePage.offlineHtml().toByteArray(Charsets.UTF_8)),
+            )
+            path.startsWith("/cover/") -> {
+                val id = path.removePrefix("/cover/")
+                val file = dev.silas.arboosteroid.jellyfin.Covers.storedFile(context, id)
+                    ?: url.getQueryParameter("fb")?.let { dev.silas.arboosteroid.jellyfin.Covers.storedFile(context, it) }
+                if (file != null) WebResourceResponse("image/jpeg", null, file.inputStream())
+                else WebResourceResponse("image/jpeg", null, 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
             path == "/calendar.json" -> {
                 val from = url.getQueryParameter("from")?.toLongOrNull() ?: 0L
                 val to = url.getQueryParameter("to")?.toLongOrNull() ?: 0L

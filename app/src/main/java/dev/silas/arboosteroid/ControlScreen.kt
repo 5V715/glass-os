@@ -135,6 +135,7 @@ interface GlassesControls {
     fun escapeGame()
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
+    fun setSearchEngine(name: String, custom: String)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
     /** Shows the full-screen intro first unless the user opted out. */
     fun requestPhoneDimmed(pocket: Boolean)
@@ -1524,6 +1525,38 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                             state.preferredModeId == mode.id,
                         ) { controls.setDisplayMode(mode.id) }
                     }
+                }
+            }
+
+            Caption("Search")
+            Group {
+                (ServiceStore.searchEngines.map { it.first } + "Custom").forEachIndexed { i, name ->
+                    if (i > 0) Divider()
+                    ModeItem(
+                        name,
+                        if (name == "Custom") "Your own URL with %s for the search terms" else null,
+                        state.searchEngine == name,
+                    ) { controls.setSearchEngine(name, state.customSearch) }
+                }
+                if (state.searchEngine == "Custom") {
+                    var custom by remember { mutableStateOf(state.customSearch) }
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { custom = it },
+                        label = { Text("e.g. https://search.example.com/?q=%s") },
+                        singleLine = true,
+                        isError = custom.isNotBlank() && "%s" !in custom,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { controls.setSearchEngine("Custom", custom) }),
+                    )
+                    TextButton(
+                        onClick = { controls.setSearchEngine("Custom", custom) },
+                        enabled = "%s" in custom,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+                    ) { Text("Use this URL") }
                 }
             }
 
