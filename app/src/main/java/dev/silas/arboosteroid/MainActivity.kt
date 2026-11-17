@@ -290,6 +290,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         gamepad.attach(null)
         bridge.detach()
         state.pointerLocked = false
+        state.pageFullscreen = false
         runCatching { p.webView.destroy() }
         runCatching { p.dismiss() }
     }
@@ -373,6 +374,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     }
 
     override fun escapeGame() {
+        state.log("exit game focus requested")
         presentation?.webView?.evaluateJavascript("window.__arb&&__arb.escape()", null)
     }
 

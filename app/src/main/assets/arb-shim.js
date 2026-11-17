@@ -71,6 +71,58 @@
     if (e.key === 'Escape' && escTimer) { clearTimeout(escTimer); escTimer = null; }
   }, true);
 
+  // ---- Fake Fullscreen API: the glasses view is already full-screen, so "fullscreen"
+  // just pins the element over the viewport. Keeps exit (Esc / Exit button) reliable,
+  // which real element fullscreen in a WebView is not.
+  var fsEl = null;
+  var fsStyle = null;
+  function fsReport() {
+    log('fullscreenchange active=' + !!fsEl);
+    try { if (bridge && isTop && bridge.onFullscreen) bridge.onFullscreen(!!fsEl); } catch (e) {}
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (t) {
+      try { document.dispatchEvent(new Event(t, { bubbles: true })); } catch (e) {}
+      try { if (fsTarget) fsTarget.dispatchEvent(new Event(t, { bubbles: true })); } catch (e) {}
+    });
+  }
+  var fsTarget = null;
+  function fsEnter(el) {
+    if (!fsStyle) {
+      fsStyle = document.createElement('style');
+      fsStyle.textContent = '.__arb-fs{position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;' +
+        'width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;' +
+        'transform:none!important;z-index:2147483647!important;background:#000;}';
+    }
+    if (!fsStyle.isConnected) (document.head || document.documentElement).appendChild(fsStyle);
+    if (fsEl && fsEl !== el) fsEl.classList.remove('__arb-fs');
+    fsEl = el;
+    fsTarget = el;
+    el.classList.add('__arb-fs');
+    fsReport();
+    return Promise.resolve();
+  }
+  function fsExit() {
+    if (!fsEl) return Promise.resolve();
+    fsEl.classList.remove('__arb-fs');
+    fsTarget = fsEl;
+    fsEl = null;
+    fsReport();
+    return Promise.resolve();
+  }
+  if (fake) {
+    ['fullscreenElement', 'webkitFullscreenElement', 'webkitCurrentFullScreenElement'].forEach(function (name) {
+      Object.defineProperty(Document.prototype, name, { configurable: true, enumerable: true, get: function () { return fsEl; } });
+    });
+    ['fullscreenEnabled', 'webkitFullscreenEnabled'].forEach(function (name) {
+      Object.defineProperty(Document.prototype, name, { configurable: true, enumerable: true, get: function () { return true; } });
+    });
+    Element.prototype.requestFullscreen = function () { return fsEnter(this); };
+    Element.prototype.webkitRequestFullscreen = function () { return fsEnter(this); };
+    Element.prototype.webkitRequestFullScreen = function () { return fsEnter(this); };
+    Document.prototype.exitFullscreen = fsExit;
+    Document.prototype.webkitExitFullscreen = fsExit;
+    Document.prototype.webkitCancelFullScreen = fsExit;
+  }
+
   if (fake) {
     Object.defineProperty(Document.prototype, 'pointerLockElement', {
       configurable: true,
