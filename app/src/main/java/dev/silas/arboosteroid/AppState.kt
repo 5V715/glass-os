@@ -26,6 +26,9 @@ enum class MouseMode(val label: String) {
     SCRIPT("Script"),
 }
 
+/** An item in the offline play queue ("jellyfin" id or "local" uri). */
+data class QueueItem(val kind: String, val id: String, val title: String)
+
 enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG, JELLYFIN }
 
 data class ModeInfo(val id: Int, val width: Int, val height: Int, val refreshRate: Float, val active: Boolean) {
@@ -99,6 +102,8 @@ class AppState {
     var audioTrackCount by mutableStateOf(0)
     var subtitleTrackCount by mutableStateOf(0)
     val recentVideos = mutableStateListOf<RecentVideo>()
+    /** Offline play queue; the next item starts when the current one ends. */
+    val playQueue = mutableStateListOf<QueueItem>()
 
     val logLines = mutableStateListOf<String>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)

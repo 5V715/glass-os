@@ -74,9 +74,21 @@ class MainActivity : ComponentActivity(), GlassesControls {
         gamepad = GamepadBridge(state)
         jellyfin = JellyfinRepo(this) { state.log(it) }
         HomePage.offlineProvider = { offlineEntries() }
+        HomePage.library = dev.silas.arboosteroid.jellyfin.GlassesLibrary(applicationContext, jellyfin)
+        HomePage.libraryAvailable = { jellyfin.session != null }
+        bridge.videoControls = { video.overlay }
+        video.upNextProvider = { state.playQueue.firstOrNull()?.title }
+        video.onNext = { playNextInQueue() }
+        video.onEnded = { playNextInQueue() }
         applySearchEngine()
         if (state.showCalendar) applyCalendarSetting(CalendarSource.hasPermission(this))
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
+        jsBridge.onJellyfin = { op, a, b ->
+            if (HomePage.isLocalPage(presentation?.webView?.url)) jellyfinOp(op, a, b)
+        }
+        jsBridge.onQueue = { op, kind, id ->
+            if (HomePage.isLocalPage(presentation?.webView?.url)) queueOp(op, kind, id)
+        }
         jsBridge.onPlayOffline = { kind, id ->
             // Only the app's own pages (Home / Offline) may start playback.
             if (HomePage.isLocalPage(presentation?.webView?.url)) playFromGlasses(kind, id)
@@ -341,6 +353,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
             -> true
             else -> false
         }
+        if (event.action == KeyEvent.ACTION_DOWN) video.showOsd()
         if (!handled) return false
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
         when (event.keyCode) {
@@ -495,6 +508,61 @@ class MainActivity : ComponentActivity(), GlassesControls {
             )
         }
         return continueWatching + movies + series + local
+    }
+
+    private fun titleOf(kind: String, id: String): String? = when (kind) {
+        "jellyfin" -> jellyfin.items.firstOrNull { it.id == id }?.let {
+            if (it.type == "Episode") "${it.seriesName.orEmpty()} · ${it.label}" else it.name
+        }
+        "local" -> state.recentVideos.firstOrNull { it.uri == id }?.name
+        else -> null
+    }
+
+    /** add / remove / clear / play (start the queue) / playall (id = '|'-separated ids, replaces the queue). */
+    private fun queueOp(op: String, kind: String, id: String) {
+        when (op) {
+            "add" -> titleOf(kind, id)?.let { t ->
+                if (state.playQueue.none { it.id == id }) state.playQueue.add(QueueItem(kind, id, t))
+            }
+            "remove" -> state.playQueue.removeAll { it.id == id }
+            "clear" -> state.playQueue.clear()
+            "play" -> playNextInQueue()
+            "playall" -> {
+                state.playQueue.clear()
+                id.split('|').filter { it.isNotBlank() }.forEach { one ->
+                    titleOf(kind, one)?.let { state.playQueue.add(QueueItem(kind, one, it)) }
+                }
+                playNextInQueue()
+            }
+        }
+        state.log("queue $op → ${state.playQueue.size} item(s)")
+    }
+
+    /** Download management from the glasses Library page. */
+    private fun jellyfinOp(op: String, a: String, b: String) {
+        val repo = jellyfin
+        val s = repo.session
+        when (op) {
+            "download" -> if (s != null) lifecycleScope.launch {
+                runCatching { repo.client.item(s, a) }.onSuccess { repo.download(it) }
+                    .onFailure { state.log("download failed: ${it.message}") }
+            }
+            "season", "seasonUnwatched" -> if (s != null) lifecycleScope.launch {
+                runCatching { repo.client.episodes(s, a, b) }.onSuccess { eps ->
+                    eps.filter { !repo.isDownloaded(it.id) && (op == "season" || !it.played) }.forEach { repo.download(it) }
+                }.onFailure { state.log("season download failed: ${it.message}") }
+            }
+            "delete", "cancel" -> repo.items.firstOrNull { it.id == a }?.let { repo.delete(it) }
+            "retry" -> repo.items.firstOrNull { it.id == a }?.let { repo.retry(it) }
+            "removeWatched" -> repo.deleteAll { it.played && it.status == OfflineItem.Status.DONE }
+            "clearFailed" -> repo.deleteAll { it.status == OfflineItem.Status.FAILED }
+        }
+        state.log("library: $op ${a.take(8)}")
+    }
+
+    private fun playNextInQueue() {
+        val next = state.playQueue.removeFirstOrNull() ?: return
+        playFromGlasses(next.kind, next.id)
     }
 
     private fun playFromGlasses(kind: String, id: String) {
