@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -84,6 +85,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,43 +151,106 @@ interface GlassesControls {
 
 // ------------------------------------------------------------------ theme
 
+/** "Tide" theme: cool aqua glass on a deep-sea gradient. */
 object Palette {
-    val Bg = Color(0xFF0F1115)
-    val Surface = Color(0xFF181B21)
-    val Surface2 = Color(0xFF22262E)
-    val Nav = Color(0xFF151820)
-    val Outline = Color(0xFF343944)
-    val Text = Color(0xFFEEF0F4)
-    val Muted = Color(0xFF9AA1AD)
-    val Accent = Color(0xFF3D63E0)
-    val AccentText = Color(0xFF8AA6FF)
-    val Pill = Color(0xFF2B3550)
-    val Banner = Color(0xFF1B2238)
-    val Green = Color(0xFF3ECF8E)
+    val Bg = Color(0xFF04121A)
+    /** Glass fill (aqua-tinted white at low alpha) and its stronger variant. */
+    val Surface = Color(0x14AAE1FF)
+    val Surface2 = Color(0x24AAE1FF)
+    val Nav = Color(0x1AAAE1FF)
+    val Outline = Color(0x33AAE1FF)
+    val Highlight = Color(0x1FAAE1FF)
+    val Text = Color(0xFFEEF8FB)
+    val Muted = Color(0xA8D6ECF4)
+    /** Accent fill (translucent teal) and accent text/icon colour. */
+    val Accent = Color(0x2E7FE7DA)
+    val AccentText = Color(0xFF7FE7DA)
+    val Pill = Color(0x2E7FE7DA)
+    val Banner = Color(0x1F7FE7DA)
+    val Green = Color(0xFF7FE7DA)
+    val Danger = Color(0xFFFF9B9B)
+    /** Opaque glass colour for menus and dialogs, which can't be see-through. */
+    val Solid = Color(0xFF0C2430)
     val tiles = listOf(
-        Color(0xFF4F7CFF), Color(0xFFE0556B), Color(0xFF2FB38A),
-        Color(0xFFE8A33D), Color(0xFF9B6BF2), Color(0xFF2FA7C9),
+        Color(0xFF2FA7C9), Color(0xFF3D7BD9), Color(0xFF2FB38A),
+        Color(0xFF6B6FD6), Color(0xFF1F8FA0), Color(0xFF4AA8E8),
+    )
+}
+
+val Sora = FontFamily(
+    listOf(300, 400, 500, 600, 700, 800).map { w ->
+        Font(R.font.sora, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    },
+)
+
+fun appTypography(): Typography {
+    val base = Typography()
+    fun TextStyle.sora() = copy(fontFamily = Sora)
+    return Typography(
+        displayLarge = base.displayLarge.sora(), displayMedium = base.displayMedium.sora(), displaySmall = base.displaySmall.sora(),
+        headlineLarge = base.headlineLarge.sora(), headlineMedium = base.headlineMedium.sora(), headlineSmall = base.headlineSmall.sora(),
+        titleLarge = base.titleLarge.sora(), titleMedium = base.titleMedium.sora(), titleSmall = base.titleSmall.sora(),
+        bodyLarge = base.bodyLarge.sora(), bodyMedium = base.bodyMedium.sora(), bodySmall = base.bodySmall.sora(),
+        labelLarge = base.labelLarge.sora(), labelMedium = base.labelMedium.sora(), labelSmall = base.labelSmall.sora(),
     )
 }
 
 fun appColorScheme(): ColorScheme = darkColorScheme(
-    primary = Palette.Accent,
-    onPrimary = Color.White,
+    primary = Palette.AccentText,
+    onPrimary = Palette.Bg,
     primaryContainer = Palette.Pill,
     onPrimaryContainer = Palette.Text,
     secondaryContainer = Palette.Pill,
     onSecondaryContainer = Palette.Text,
     background = Palette.Bg,
     onBackground = Palette.Text,
-    surface = Palette.Bg,
+    surface = Palette.Solid,
     onSurface = Palette.Text,
     surfaceVariant = Palette.Surface2,
     onSurfaceVariant = Palette.Muted,
-    surfaceContainer = Palette.Nav,
-    surfaceContainerHigh = Palette.Surface,
-    surfaceContainerHighest = Palette.Surface2,
+    surfaceContainer = Palette.Solid,
+    surfaceContainerHigh = Palette.Solid,
+    surfaceContainerHighest = Color(0xFF12313F),
+    surfaceContainerLow = Palette.Solid,
     outline = Palette.Outline,
+    outlineVariant = Palette.Outline,
+    error = Palette.Danger,
 )
+
+/** Frosted-glass panel: translucent aqua fill with a lit top edge and a hairline border. */
+fun Modifier.glass(radius: Dp = 20.dp, strong: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return this
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                if (strong) listOf(Color(0x2EAAE1FF), Color(0x1AAAE1FF)) else listOf(Color(0x1FAAE1FF), Color(0x0DAAE1FF)),
+            ),
+        )
+        .border(1.dp, Brush.verticalGradient(listOf(Color(0x40AAE1FF), Color(0x14AAE1FF))), shape)
+}
+
+/** Deep-sea background with soft aqua/blue light pools (static on the phone to save battery). */
+@Composable
+fun TideBackground(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Palette.Bg)
+            .drawBehind {
+                fun pool(cx: Float, cy: Float, r: Float, c: Color) = drawCircle(
+                    Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(cx, cy), radius = r),
+                    radius = r,
+                    center = Offset(cx, cy),
+                )
+                val w = size.width
+                val h = size.height
+                pool(w * 0.1f, h * 0.05f, w * 0.95f, Color(0x8C0E5D6E))
+                pool(w * 0.95f, h * 0.55f, w * 0.85f, Color(0x701A3F7A))
+                pool(w * 0.05f, h * 0.95f, w * 0.8f, Color(0x660B6B5C))
+            },
+    )
+}
 
 private object AppIcons {
     private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
@@ -226,6 +298,15 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
         DimScreen(bridge) { controls.setPhoneDimmed(false) }
         return
     }
+    Box(Modifier.fillMaxSize()) {
+        TideBackground()
+        ScreenContent(state, bridge, controls)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScreenContent(state: AppState, bridge: InputBridge, controls: GlassesControls) {
     state.signInService?.let { service ->
         SignInScreen(service, state, controls)
         return
@@ -256,7 +337,6 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
     Column(
         Modifier
             .fillMaxSize()
-            .background(Palette.Bg)
             .safeDrawingPadding(),
     ) {
         Box(
@@ -276,35 +356,33 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
 
 @Composable
 private fun BottomNav(state: AppState) {
-    NavigationBar(containerColor = Palette.Nav) {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = Palette.Text,
-            selectedTextColor = Palette.Text,
-            indicatorColor = Palette.Pill,
-            unselectedIconColor = Palette.Muted,
-            unselectedTextColor = Palette.Muted,
-        )
-        NavigationBarItem(
-            selected = state.screen == Screen.HOME,
-            onClick = { state.screen = Screen.HOME },
-            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-            label = { Text("Home") },
-            colors = colors,
-        )
-        NavigationBarItem(
-            selected = state.screen == Screen.CONTROL,
-            onClick = { state.screen = Screen.CONTROL },
-            icon = { Icon(AppIcons.Mouse, contentDescription = null) },
-            label = { Text("Control") },
-            colors = colors,
-        )
-        NavigationBarItem(
-            selected = state.screen == Screen.MEDIA,
-            onClick = { state.screen = Screen.MEDIA },
-            icon = { Icon(AppIcons.Movie, contentDescription = null) },
-            label = { Text("Media") },
-            colors = colors,
-        )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
+            .glass(24.dp, strong = true)
+            .padding(4.dp),
+    ) {
+        NavItem("Home", Icons.Filled.Home, state.screen == Screen.HOME) { state.screen = Screen.HOME }
+        NavItem("Control", AppIcons.Mouse, state.screen == Screen.CONTROL) { state.screen = Screen.CONTROL }
+        NavItem("Media", AppIcons.Movie, state.screen == Screen.MEDIA) { state.screen = Screen.MEDIA }
+    }
+}
+
+@Composable
+private fun RowScope.NavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) Palette.Highlight else Color.Transparent)
+            .clickable(onClickLabel = label, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = if (selected) Palette.Text else Palette.Muted, modifier = Modifier.size(22.dp))
+        Text(label, fontSize = 11.sp, color = if (selected) Palette.Text else Palette.Muted, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -361,8 +439,7 @@ private fun Section(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Palette.Surface)
+            .glass(22.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
@@ -393,80 +470,168 @@ private fun HomeTab(state: AppState, controls: GlassesControls) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Header(
-            "AR Boosteroid",
-            state.displayInfo ?: "Glasses not connected",
-            online = connected,
-        ) { SquareIconButton(Icons.Filled.Settings, "Settings") { state.screen = Screen.SETTINGS } }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(greeting(), fontSize = 13.sp, color = Palette.Muted, letterSpacing = 0.5.sp)
+                Text("Glasses", fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            }
+            StatusPill(state)
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .glass(14.dp)
+                    .clickable(onClickLabel = "Settings") { state.screen = Screen.SETTINGS },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Palette.Text, modifier = Modifier.size(20.dp)) }
+        }
 
         AddressBar(state, controls, connected)
         OnGlassesCard(state, controls, connected)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Services", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { state.editingService = Service(ServiceStore.newId(), "", "") }) {
-                Text("+ Add", color = Palette.AccentText, fontWeight = FontWeight.SemiBold)
-            }
+            Text("Services", fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                "Hold a tile to edit",
+                fontSize = 12.sp,
+                color = Palette.Muted,
+            )
         }
 
-        val tiles: List<Any> = state.services + listOf(VIDEOS_TILE, JELLYFIN_TILE)
+        val tiles: List<Any> = state.services + listOf(VIDEOS_TILE, JELLYFIN_TILE, ADD_TILE)
         tiles.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { tile ->
                     Box(Modifier.weight(1f)) {
                         when (tile) {
                             is Service -> ServiceTile(tile, state, controls, connected)
                             VIDEOS_TILE -> VideosTile(state)
-                            else -> JellyfinTile(state, controls)
+                            JELLYFIN_TILE -> JellyfinTile(state, controls)
+                            else -> AddTile { state.editingService = Service(ServiceStore.newId(), "", "") }
                         }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+private fun greeting(): String {
+    val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when (h) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        else -> "Good evening"
+    }
+}
+
+@Composable
+private fun StatusPill(state: AppState) {
+    val connected = state.displayInfo != null
+    val mode = state.displayModes.firstOrNull { it.active }
+    Row(
+        Modifier
+            .height(36.dp)
+            .glass(18.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (connected) Palette.AccentText else Palette.Outline),
+        )
         Text(
-            "Tap a tile to open it on the glasses · hold for sign-in and edit",
-            fontSize = 12.sp,
-            color = Palette.Muted,
+            if (!connected) "Not connected" else mode?.let { "${Math.round(it.refreshRate)} Hz" } ?: "Connected",
+            fontSize = 13.sp,
         )
     }
 }
 
+/** Tile layout shared by all Home tiles: icon left, two lines of text right. */
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TileFrame(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    dashed: Boolean = false,
+    icon: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .then(if (dashed) Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Palette.Outline, RoundedCornerShape(18.dp)) else Modifier.glass(18.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        icon()
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, fontSize = 11.sp, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The site's own icon on a white rounded square, or a lettered tile while loading / when there is none. */
+@Composable
+fun FaviconIcon(url: String, name: String, size: Int = 40) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val icon by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
+        value = Favicons.load(context.applicationContext, url)
+    }
+    val img = icon
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.27f).dp))
+            .background(if (img != null) Color.White else tileColor(name)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (img != null) {
+            androidx.compose.foundation.Image(
+                img,
+                contentDescription = null,
+                modifier = Modifier
+                    .size((size * 0.72f).dp)
+                    .clip(RoundedCornerShape((size * 0.12f).dp)),
+            )
+        } else {
+            Text(name.trim().take(1).uppercase().ifEmpty { "?" }, fontWeight = FontWeight.Bold, fontSize = (size * 0.45f).sp, color = Color.White)
+        }
+    }
+}
+
 @Composable
 private fun ServiceTile(service: Service, state: AppState, controls: GlassesControls, connected: Boolean) {
     var menu by remember { mutableStateOf(false) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.Surface)
-            .combinedClickable(
-                onClickLabel = "Open on glasses",
-                onLongClickLabel = "More actions",
-                onClick = {
-                    if (connected) {
-                        controls.openService(service)
-                        if (!state.physicalMouse) state.screen = Screen.CONTROL
-                    } else {
-                        menu = true
-                    }
-                },
-                onLongClick = { menu = true },
-            )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        LetterIcon(service.name)
-        Column {
-            Text(service.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detail = Uri.parse(service.url).host.orEmpty() +
-                if (service.userAgent != UaMode.DEFAULT) " · ${service.userAgent.label}" else ""
-            Text(detail, fontSize = 12.sp, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    Box {
+        TileFrame(
+            title = service.name,
+            subtitle = Uri.parse(service.url).host.orEmpty().removePrefix("www.") +
+                if (service.userAgent != UaMode.DEFAULT) " · ${service.userAgent.label}" else "",
+            onClick = {
+                if (connected) {
+                    controls.openService(service)
+                    if (!state.physicalMouse) state.screen = Screen.CONTROL
+                } else {
+                    menu = true
+                }
+            },
+            onLongClick = { menu = true },
+        ) { FaviconIcon(service.url, service.name) }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text("Open on glasses") },
@@ -490,65 +655,49 @@ private fun ServiceTile(service: Service, state: AppState, controls: GlassesCont
 
 private const val VIDEOS_TILE = "tile:videos"
 private const val JELLYFIN_TILE = "tile:jellyfin"
+private const val ADD_TILE = "tile:add"
+
+@Composable
+private fun SymbolIcon(icon: ImageVector, tint: Color = Palette.AccentText) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(Palette.Accent),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) }
+}
 
 @Composable
 private fun JellyfinTile(state: AppState, controls: GlassesControls) {
     val repo = controls.jellyfin
     val ready = repo.items.count { it.status == OfflineItem.Status.DONE }
     val loading = repo.items.count { it.status == OfflineItem.Status.DOWNLOADING }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.Surface)
-            .clickable(onClickLabel = "Open Jellyfin offline") { state.screen = Screen.JELLYFIN }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    TileFrame(
+        title = "Jellyfin offline",
+        subtitle = when {
+            repo.session == null -> "Sign in to download"
+            loading > 0 -> "$ready ready · $loading loading"
+            else -> "$ready downloaded"
+        },
+        onClick = { state.screen = Screen.JELLYFIN },
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(Color(0xFF9B6BF2)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(AppIcons.Movie, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-        Column {
-            Text("Jellyfin offline", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(
-                when {
-                    repo.session == null -> "Sign in to download"
-                    loading > 0 -> "$ready ready · $loading downloading"
-                    else -> "$ready downloaded"
-                },
-                fontSize = 12.sp,
-                color = Palette.Muted,
-            )
-        }
+        val server = repo.session?.server
+        if (server != null) FaviconIcon(server, "Jellyfin") else SymbolIcon(AppIcons.Movie)
     }
 }
 
 @Composable
 private fun VideosTile(state: AppState) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.Surface)
-            .clickable(onClickLabel = "Open media") { state.screen = Screen.MEDIA }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(Color(0xFFE8A33D)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Palette.Bg) }
-        Column {
-            Text("Local videos", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text("From this phone", fontSize = 12.sp, color = Palette.Muted)
-        }
+    TileFrame(title = "Local videos", subtitle = "From this phone", onClick = { state.screen = Screen.MEDIA }) {
+        SymbolIcon(Icons.Filled.PlayArrow)
+    }
+}
+
+@Composable
+private fun AddTile(onClick: () -> Unit) {
+    TileFrame(title = "Add service", subtitle = "", onClick = onClick, dashed = true) {
+        SymbolIcon(Icons.Filled.Add, tint = Palette.Muted)
     }
 }
 
@@ -616,7 +765,7 @@ private fun OnGlassesCard(state: AppState, controls: GlassesControls, connected:
             else -> host.ifEmpty { "Web page" }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LetterIcon(title, size = 44)
+            if (url != null && !isHome && video == null) FaviconIcon(url, title, 44) else LetterIcon(title, size = 44)
             Column(Modifier.weight(1f)) {
                 Text("ON GLASSES NOW", fontSize = 11.sp, color = Palette.Muted, letterSpacing = 0.8.sp)
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1122,7 +1271,6 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
     Column(
         Modifier
             .fillMaxSize()
-            .background(Palette.Bg)
             .safeDrawingPadding(),
     ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1261,7 +1409,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                     label,
                     fontSize = 14.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) Color.White else Color(0xFFC9CED8),
+                    color = if (isSelected) Palette.AccentText else Palette.Muted,
                     maxLines = 1,
                 )
             }
@@ -1302,8 +1450,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.Surface),
+            .glass(18.dp),
         content = content,
     )
 }
@@ -1352,7 +1499,6 @@ private fun LogScreen(state: AppState) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Palette.Bg)
             .safeDrawingPadding(),
     ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

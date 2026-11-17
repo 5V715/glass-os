@@ -106,49 +106,47 @@ object HomePage {
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&#39;")
 
-    private val palette = listOf("#4f7cff", "#e0556b", "#2fb38a", "#e8a33d", "#9b6bf2", "#2fa7c9")
+    private val letterColors = listOf("#2FA7C9", "#3D7BD9", "#2FB38A", "#6B6FD6", "#1F8FA0", "#4AA8E8")
+
+    private fun agendaHtml(): String {
+        val events = calendarProvider?.let { runCatching { it() }.getOrNull() } ?: return ""
+        val startOfToday = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val items = if (events.isEmpty()) {
+            "<div class=\"ev-empty\">Nothing planned today or tomorrow</div>"
+        } else {
+            var lastDay = -1
+            events.joinToString("") { e ->
+                val day = CalendarSource.dayIndex(e.begin, startOfToday)
+                val head = if (day != lastDay) {
+                    lastDay = day
+                    "<div class=\"ev-day\">" + (if (day == 0) "Today" else if (day == 1) "Tomorrow" else "Later") + "</div>"
+                } else ""
+                val color = String.format(java.util.Locale.ROOT, "#%06X", 0xFFFFFF and e.color)
+                head + "<div class=\"ev\"><span class=\"ev-bar\" style=\"background:" + color + "\"></span><div>" +
+                    "<div class=\"ev-title\">" + esc(e.title) + "</div>" +
+                    "<div class=\"ev-time\">" + esc(CalendarSource.timeLabel(e)) + "</div></div></div>"
+            }
+        }
+        return "<aside id=\"agenda\" class=\"glass\">$items</aside>"
+    }
 
     fun html(): String {
         val tiles = services.joinToString("\n") { s ->
             val host = android.net.Uri.parse(s.url).host.orEmpty()
-            val color = palette[Math.floorMod(s.name.hashCode(), palette.size)]
+            val color = letterColors[Math.floorMod(s.name.hashCode(), letterColors.size)]
             val letter = esc(s.name.trim().take(1).uppercase().ifEmpty { "?" })
-            """
-            <a class="tile" href="${esc(s.url)}" tabindex="0">
-              <div class="icon" style="background:$color">
-                <span>$letter</span>
-                <img src="https://${esc(host)}/favicon.ico" alt="" onerror="this.remove()">
+            """<a class="tile" href="${esc(s.url)}" tabindex="0">
+              <div class="icon" style="background:$color"><span>$letter</span>
+                <img src="/favicon/${esc(host)}" alt="" onload="this.parentNode.classList.add('has-img')" onerror="this.remove()">
               </div>
               <div class="name">${esc(s.name)}</div>
-              <div class="host">${esc(host)}</div>
-            </a>
-            """.trimIndent()
+            </a>"""
         }
         val empty = if (services.isEmpty()) "<p class=\"hint\">No services yet – add one on the phone.</p>" else ""
-        val events = calendarProvider?.let { runCatching { it() }.getOrNull() }
-        val agenda = if (events == null) "" else {
-            val startOfToday = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val items = if (events.isEmpty()) {
-                "<div class=\"ev-empty\">Nothing planned today or tomorrow</div>"
-            } else {
-                var lastDay = -1
-                events.joinToString("") { e ->
-                    val day = CalendarSource.dayIndex(e.begin, startOfToday)
-                    val head = if (day != lastDay) {
-                        lastDay = day
-                        "<div class=\"ev-day\">" + (if (day == 0) "Today" else if (day == 1) "Tomorrow" else "Later") + "</div>"
-                    } else ""
-                    val color = String.format("#%06X", 0xFFFFFF and e.color)
-                    head + "<div class=\"ev\"><span class=\"ev-dot\" style=\"background:" + color + "\"></span>" +
-                        "<div><div class=\"ev-title\">" + esc(e.title) + "</div>" +
-                        "<div class=\"ev-time\">" + esc(CalendarSource.timeLabel(e)) + "</div></div></div>"
-                }
-            }
-            "<aside id=\"agenda\">$items</aside>"
-        }
+        val agenda = agendaHtml()
         return """
 <!DOCTYPE html>
 <html><head>
@@ -156,55 +154,78 @@ object HomePage {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; color: #f2f2f2;
-    font-family: system-ui, sans-serif; }
-  body { display: flex; align-items: center; justify-content: center; gap: 72px; }
-  #main { display: flex; flex-direction: column; align-items: center; }
-  #agenda { width: 360px; max-height: 80vh; overflow: hidden; background: #111; border-radius: 24px; padding: 24px 28px; }
-  .ev-day { font-size: 14px; color: #8a8a8a; text-transform: uppercase; letter-spacing: 1px; margin: 14px 0 8px; }
+  @font-face { font-family: 'Sora'; src: url('/fonts/sora.ttf') format('truetype'); font-weight: 100 800; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04121a; color: #eef8fb;
+    font-family: 'Sora', system-ui, sans-serif; }
+  /* Slowly drifting light pools behind the glass (60-80 s, alternating). */
+  .bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none;
+    background: linear-gradient(160deg, #06202b 0%, #04121a 45%, #071a2e 100%); }
+  .pool { position: absolute; border-radius: 50%; will-change: transform, opacity; }
+  .p1 { left: -15%; top: -45%; width: 85%; height: 105%; background: radial-gradient(closest-side, rgba(22,120,140,.55), transparent); animation: d1 60s ease-in-out infinite alternate; }
+  .p2 { left: 44%; top: 36%; width: 78%; height: 97%; background: radial-gradient(closest-side, rgba(30,70,150,.45), transparent); animation: d2 80s ease-in-out infinite alternate; }
+  .p3 { left: -9%; top: 53%; width: 62%; height: 78%; background: radial-gradient(closest-side, rgba(14,110,95,.40), transparent); animation: d3 70s ease-in-out infinite alternate; }
+  @keyframes d1 { from { transform: translate(0,0) scale(1); opacity: .85 } to { transform: translate(12%,8%) scale(1.15); opacity: 1 } }
+  @keyframes d2 { from { transform: translate(0,0) scale(1.1); opacity: 1 } to { transform: translate(-14%,-7%) scale(.95); opacity: .7 } }
+  @keyframes d3 { from { transform: translate(0,0) scale(.95); opacity: .6 } to { transform: translate(11%,-10%) scale(1.1); opacity: .95 } }
+  @media (prefers-reduced-motion: reduce) { .pool { animation: none } }
+
+  .glass { background: linear-gradient(180deg, rgba(170,225,255,.11), rgba(170,225,255,.05));
+    border: 1px solid rgba(170,225,255,.16); box-shadow: inset 0 1px 0 rgba(170,225,255,.12), 0 20px 50px rgba(0,0,0,.35);
+    backdrop-filter: blur(30px) saturate(140%); -webkit-backdrop-filter: blur(30px) saturate(140%); }
+  .layout { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; gap: 64px; padding: 48px; box-sizing: border-box; }
+  #main { display: flex; flex-direction: column; align-items: center; gap: 36px; }
+  .time { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #clock { font-size: 128px; font-weight: 200; line-height: 1; letter-spacing: -3px; }
+  #date { font-size: 20px; color: rgba(214,236,244,.66); font-weight: 300; }
+  #search { display: flex; align-items: center; gap: 14px; width: 620px; height: 64px; border-radius: 22px; padding: 0 24px; box-sizing: border-box; }
+  #search svg { flex: none; }
+  #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 20px; }
+  #q::placeholder { color: rgba(214,236,244,.5); }
+  #search:focus-within { border-color: rgba(127,231,218,.6); }
+  .grid { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; max-width: 900px; }
+  .tile { width: 150px; height: 150px; box-sizing: border-box; border-radius: 28px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; text-decoration: none; color: inherit; outline: none;
+    background: linear-gradient(180deg, rgba(170,225,255,.10), rgba(170,225,255,.04)); border: 1px solid rgba(170,225,255,.14);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px); transition: transform .2s, background .2s, border-color .2s; }
+  .tile:hover, .tile:focus { transform: translateY(-4px) scale(1.04); background: rgba(170,225,255,.16); border-color: rgba(127,231,218,.55); }
+  .icon { width: 64px; height: 64px; border-radius: 18px; position: relative; overflow: hidden; display: flex; align-items: center;
+    justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .icon span { font-size: 28px; font-weight: 700; color: #fff; }
+  .icon img { position: absolute; inset: 10px; width: 44px; height: 44px; object-fit: contain; }
+  .icon.has-img { background: #fff !important; }
+  .icon.has-img span { visibility: hidden; }
+  .name { font-size: 16px; font-weight: 600; max-width: 132px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { color: rgba(214,236,244,.6); font-size: 18px; }
+  #agenda { width: 330px; max-height: 78vh; overflow: hidden; border-radius: 30px; padding: 28px; box-sizing: border-box; }
+  .ev-day { font-size: 13px; color: rgba(214,236,244,.66); text-transform: uppercase; letter-spacing: 2px; margin: 18px 0 10px; }
   .ev-day:first-child { margin-top: 0; }
-  .ev { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
-  .ev-dot { width: 10px; height: 10px; border-radius: 5px; margin-top: 8px; flex: none; }
-  .ev-title { font-size: 20px; font-weight: 600; }
-  .ev-time { font-size: 15px; color: #9a9a9a; margin-top: 2px; }
-  .ev-empty { font-size: 18px; color: #8a8a8a; }
-  #clock { font-size: 64px; font-weight: 300; letter-spacing: 2px; margin-bottom: 8px; }
-  #date { font-size: 20px; color: #9a9a9a; margin-bottom: 48px; }
-  .grid { display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; max-width: 1100px; }
-  .tile { width: 200px; padding: 24px 12px; border-radius: 24px; background: #151515;
-    text-decoration: none; color: inherit; display: flex; flex-direction: column; align-items: center;
-    outline: none; transition: transform .12s, background .12s; }
-  .tile:hover, .tile:focus { background: #262626; transform: scale(1.06); box-shadow: 0 0 0 3px #4f7cff; }
-  .icon { width: 96px; height: 96px; border-radius: 22px; display: flex; align-items: center;
-    justify-content: center; position: relative; overflow: hidden; margin-bottom: 16px; }
-  .icon span { font-size: 48px; font-weight: 600; color: #fff; }
-  .icon img { position: absolute; inset: 18px; width: 60px; height: 60px; object-fit: contain; }
-  .name { font-size: 22px; font-weight: 600; }
-  .host { font-size: 14px; color: #8a8a8a; margin-top: 4px; max-width: 180px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hint { color: #8a8a8a; font-size: 20px; }
-  #search { margin-bottom: 40px; }
-  #q { width: 560px; font-size: 22px; padding: 14px 22px; border-radius: 999px; border: none;
-    background: #1c1c1c; color: #f2f2f2; outline: none; }
-  #q:focus { box-shadow: 0 0 0 3px #4f7cff; }
+  .ev { display: flex; gap: 14px; margin-bottom: 16px; }
+  .ev-bar { width: 4px; border-radius: 2px; flex: none; }
+  .ev-title { font-size: 18px; font-weight: 600; }
+  .ev-time { font-size: 14px; color: rgba(214,236,244,.66); margin-top: 3px; }
+  .ev-empty { font-size: 17px; color: rgba(214,236,244,.6); }
 </style>
 </head><body>
-<div id="main">
-<div id="clock"></div><div id="date"></div>
-<form id="search"><input id="q" type="text" placeholder="Search or enter address" autocomplete="off"></form>
-<div class="grid">
+<div class="bg"><div class="pool p1"></div><div class="pool p2"></div><div class="pool p3"></div></div>
+<div class="layout">
+  <div id="main">
+    <div class="time"><div id="clock"></div><div id="date"></div></div>
+    <form id="search" class="glass">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(214,236,244,.66)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input id="q" type="text" placeholder="Search or enter address" autocomplete="off">
+    </form>
+    <div class="grid">
 $tiles
+    </div>
+    $empty
+  </div>
+  $agenda
 </div>
-$empty
-</div>
-$agenda
 <script>
   function tick() {
     var d = new Date();
-    document.getElementById('clock').textContent =
-      d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    document.getElementById('date').textContent =
-      d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    document.getElementById('clock').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   tick(); setInterval(tick, 10000);
   document.getElementById('search').addEventListener('submit', function (e) {
@@ -217,7 +238,6 @@ $agenda
     else url = '__SEARCH__' + encodeURIComponent(t);
     location.href = url;
   });
-  // Arrow-key navigation between tiles (phone key row / physical keyboard).
   var tiles = Array.prototype.slice.call(document.querySelectorAll('.tile'));
   if (tiles.length) tiles[0].focus();
   document.addEventListener('keydown', function (e) {

@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         keyboardSink = KeyboardSinkView(this, bridge)
 
         setContent {
-            MaterialTheme(colorScheme = appColorScheme()) {
+            MaterialTheme(colorScheme = appColorScheme(), typography = appTypography()) {
                 Surface(Modifier.fillMaxSize()) {
                     ControlScreen(state, bridge, this@MainActivity)
                 }
@@ -355,6 +355,9 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     override fun saveService(service: Service) {
         val index = state.services.indexOfFirst { it.id == service.id }
+        if (index >= 0 && Favicons.hostOf(state.services[index].url) != Favicons.hostOf(service.url)) {
+            Favicons.forget(this, state.services[index].url)
+        }
         if (index >= 0) state.services[index] = service else state.services.add(service)
         servicesChanged()
     }

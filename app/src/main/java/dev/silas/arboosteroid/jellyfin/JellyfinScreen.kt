@@ -69,7 +69,6 @@ fun JellyfinScreen(state: AppState, controls: GlassesControls) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Palette.Bg)
             .safeDrawingPadding()
             .imePadding(),
     ) {
