@@ -302,6 +302,35 @@ class InputBridge(private val state: AppState) {
         wv.dispatchKeyEvent(KeyEvent(event))
     }
 
+    private var holding = false
+
+    /**
+     * Holds a key like a physical keyboard would: ACTION_DOWN, auto-repeats every 50 ms
+     * after 400 ms, then ACTION_UP after [durationMs]. Events are native, so the page
+     * sees trusted key events.
+     */
+    fun holdKey(keyCode: Int, durationMs: Long = 2000) {
+        if (holding || webView == null) return
+        holding = true
+        val downTime = SystemClock.uptimeMillis()
+        key(KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0))
+        var repeat = 0
+        val repeater = object : Runnable {
+            override fun run() {
+                val now = SystemClock.uptimeMillis()
+                if (now - downTime >= durationMs) {
+                    key(KeyEvent(downTime, now, KeyEvent.ACTION_UP, keyCode, 0))
+                    holding = false
+                    return
+                }
+                repeat++
+                key(KeyEvent(downTime, now, KeyEvent.ACTION_DOWN, keyCode, repeat))
+                main.postDelayed(this, 50)
+            }
+        }
+        main.postDelayed(repeater, 400)
+    }
+
     fun pressKey(keyCode: Int, metaState: Int = 0) {
         val now = SystemClock.uptimeMillis()
         key(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))

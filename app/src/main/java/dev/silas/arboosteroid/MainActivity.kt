@@ -372,8 +372,11 @@ class MainActivity : ComponentActivity(), GlassesControls {
         WebViewSetup.applyUserAgent(wv, state, mode)
     }
 
+    /** Exit game focus: release pointer lock and hold a real Esc key for 2 s (like Chrome's "hold Esc to exit"). */
     override fun escapeGame() {
+        state.log("exit: release pointer lock + hold Esc for 2 s")
         presentation?.webView?.evaluateJavascript("window.__arb&&__arb.escape()", null)
+        bridge.holdKey(KeyEvent.KEYCODE_ESCAPE, 2000)
     }
 
     override fun navigate(input: String) {
