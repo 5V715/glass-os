@@ -273,7 +273,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
         state.showCalendar = enabled
         state.save(this)
         val appContext = applicationContext
-        HomePage.calendarProvider = if (enabled) ({ CalendarSource.upcoming(appContext) }) else null
+        HomePage.calendarProvider = if (enabled) ({ CalendarSource.upcoming(appContext, days = 7, limit = 14) }) else null
+        HomePage.calendarRange = if (enabled) ({ from, to -> CalendarSource.range(appContext, from, to) }) else null
         val wv = presentation?.webView
         if (wv != null && HomePage.isHome(wv.url)) wv.reload()
     }

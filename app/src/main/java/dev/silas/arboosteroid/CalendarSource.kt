@@ -60,6 +60,42 @@ object CalendarSource {
         return events.sortedWith(compareBy({ !it.allDay }, { it.begin })).sortedBy { dayIndex(it.begin, startOfToday) }.take(limit)
     }
 
+    /** All visible events overlapping [from, to), for the month view. */
+    fun range(context: Context, from: Long, to: Long, limit: Int = 600): List<CalEvent> {
+        if (!hasPermission(context)) return emptyList()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            ContentUris.appendId(it, from)
+            ContentUris.appendId(it, to)
+        }.build()
+        val projection = arrayOf(
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.DISPLAY_COLOR,
+        )
+        val events = mutableListOf<CalEvent>()
+        runCatching {
+            context.contentResolver.query(
+                uri, projection, "${CalendarContract.Instances.VISIBLE} = 1", null,
+                "${CalendarContract.Instances.BEGIN} ASC",
+            )?.use { c ->
+                while (c.moveToNext() && events.size < limit) {
+                    val allDay = c.getInt(3) == 1
+                    var begin = c.getLong(1)
+                    var end = c.getLong(2)
+                    if (allDay) {
+                        val offset = TimeZone.getDefault().getOffset(begin)
+                        begin -= offset
+                        end -= offset
+                    }
+                    events += CalEvent(c.getString(0) ?: "(No title)", begin, end, allDay, c.getInt(4))
+                }
+            }
+        }
+        return events
+    }
+
     fun dayIndex(time: Long, startOfToday: Long) = ((time - startOfToday).coerceAtLeast(0) / (24L * 60 * 60 * 1000)).toInt()
 
     fun timeLabel(event: CalEvent): String {

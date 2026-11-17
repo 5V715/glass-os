@@ -144,6 +144,11 @@ object WebViewSetup {
                 "text/html", "utf-8",
                 ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
             )
+            path == "/calendar.json" -> {
+                val from = url.getQueryParameter("from")?.toLongOrNull() ?: 0L
+                val to = url.getQueryParameter("to")?.toLongOrNull() ?: 0L
+                WebResourceResponse("application/json", "utf-8", ByteArrayInputStream(HomePage.calendarJson(from, to).toByteArray()))
+            }
             path == "/fonts/sora.ttf" -> WebResourceResponse("font/ttf", null, context.assets.open("fonts/sora.ttf"))
             path.startsWith("/favicon/") -> {
                 val host = path.removePrefix("/favicon/")

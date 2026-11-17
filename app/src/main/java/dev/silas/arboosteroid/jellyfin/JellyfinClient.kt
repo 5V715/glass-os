@@ -37,7 +37,7 @@ class JellyfinException(message: String, val status: Int = 0) : IOException(mess
 class JellyfinClient(private val deviceId: String) {
 
     fun authHeader(token: String?): String {
-        val base = "MediaBrowser Client=\"AR Boosteroid\", Device=\"${Build.MODEL.replace("\"", "")}\", " +
+        val base = "MediaBrowser Client=\"Glass OS\", Device=\"${Build.MODEL.replace("\"", "")}\", " +
             "DeviceId=\"$deviceId\", Version=\"0.1.0\""
         return if (token != null) "$base, Token=\"$token\"" else base
     }
