@@ -863,8 +863,8 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Style", fontSize = 14.sp, color = Palette.Muted)
                 Box(Modifier.weight(1f)) {
-                    Segmented(listOf("Sharp (page zoom)", "Lens (follows cursor)"), if (state.magnifierSharp) 0 else 1) {
-                        state.magnifierSharp = it == 0
+                    Segmented(listOf("Follow cursor", "Page zoom"), if (state.magnifierFollow) 0 else 1) {
+                        state.magnifierFollow = it == 0
                         bridge.applyMagnifier()
                     }
                 }

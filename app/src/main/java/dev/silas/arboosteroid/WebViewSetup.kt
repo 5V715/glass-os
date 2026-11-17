@@ -50,7 +50,11 @@ class JsBridge(
 
     /** Page zoom for the sharp magnifier, read by the shim on every page load. */
     @JavascriptInterface
-    fun pageZoom(): Float = if (state.magnifierSharp) state.magnification else 1f
+    fun pageZoom(): Float = if (!state.magnifierFollow) state.magnification else 1f
+
+    /** Follow-cursor magnification, read by the shim on every page load. */
+    @JavascriptInterface
+    fun lensZoom(): Float = if (state.magnifierFollow) state.magnification else 1f
 }
 
 object WebViewSetup {
