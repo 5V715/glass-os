@@ -84,6 +84,9 @@ class AppState {
     var phoneDimmed by mutableStateOf(false)
     /** Pocket mode: phone screen off and all touch input ignored. */
     var pocketMode by mutableStateOf(false)
+    /** Intro shown before entering a dark mode: null = none, false = screen off, true = pocket. */
+    var dimIntro by mutableStateOf<Boolean?>(null)
+    var skipDimIntro by mutableStateOf(false)
 
     // Local video playback
     var videoTitle by mutableStateOf<String?>(null)
@@ -119,6 +122,7 @@ class AppState {
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
         magnifierSharp = p.getBoolean("magnifierSharp", true)
+        skipDimIntro = p.getBoolean("skipDimIntro", false)
     }
 
     fun save(context: Context) {
@@ -133,6 +137,7 @@ class AppState {
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
             .putBoolean("magnifierSharp", magnifierSharp)
+            .putBoolean("skipDimIntro", skipDimIntro)
             .apply()
     }
 }

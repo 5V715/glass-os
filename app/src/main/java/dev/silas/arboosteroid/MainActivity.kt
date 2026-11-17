@@ -190,6 +190,20 @@ class MainActivity : ComponentActivity(), GlassesControls {
      * so "screen off" = black UI at minimum backlight with hidden system bars. On OLED phones
      * black pixels are unlit, so this is close to off.
      */
+    override fun requestPhoneDimmed(pocket: Boolean) {
+        if (state.skipDimIntro) setPhoneDimmed(true, pocket) else state.dimIntro = pocket
+    }
+
+    override fun finishDimIntro(start: Boolean, dontShowAgain: Boolean) {
+        val pocket = state.dimIntro ?: return
+        state.dimIntro = null
+        if (dontShowAgain) {
+            state.skipDimIntro = true
+            state.save(this)
+        }
+        if (start) setPhoneDimmed(true, pocket)
+    }
+
     override fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean) {
         val changed = state.phoneDimmed != dimmed || (dimmed && state.pocketMode != pocket)
         state.phoneDimmed = dimmed
