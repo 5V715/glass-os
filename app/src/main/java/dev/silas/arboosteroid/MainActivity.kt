@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private var presentation: GlassesPresentation? = null
     private lateinit var video: VideoController
     private lateinit var gamepad: GamepadBridge
+    private lateinit var debugMonitor: DebugMonitor
     override lateinit var jellyfin: JellyfinRepo
     private var currentUaMode = UaMode.DEFAULT
 
@@ -72,6 +73,10 @@ class MainActivity : ComponentActivity(), GlassesControls {
         video = VideoController(this, state)
         video.loadRecents()
         gamepad = GamepadBridge(state)
+        debugMonitor = DebugMonitor(applicationContext, state).also { m ->
+            m.inputCounter = { bridge.inputEvents }
+            m.videoStats = { video.debugStats() }
+        }
         jellyfin = JellyfinRepo(this) { state.log(it) }
         HomePage.offlineProvider = { offlineEntries() }
         NotificationBus.listener = { n ->
@@ -178,6 +183,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         bridge.attach(p.webView, p.cursor)
         gamepad.attach(p.webView)
         video.attach(p)
+        debugMonitor.attach(p)
         currentUaMode = UaMode.DEFAULT
         p.webView.loadUrl(HomePage.URL)
     }
@@ -282,6 +288,13 @@ class MainActivity : ComponentActivity(), GlassesControls {
         return true
     }
 
+    override fun setDebugOverlay(enabled: Boolean) {
+        state.debugOverlay = enabled
+        state.save(this)
+        debugMonitor.setEnabled(enabled)
+        state.log("debug overlay: $enabled")
+    }
+
     override fun setGlassNotifications(enabled: Boolean) {
         state.notificationAccess = NotificationBus.hasAccess(this)
         if (enabled && !state.notificationAccess) {
@@ -318,6 +331,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private fun closePresentation() {
         val p = presentation ?: return
         presentation = null
+        debugMonitor.attach(null)
         video.attach(null)
         gamepad.attach(null)
         bridge.detach()

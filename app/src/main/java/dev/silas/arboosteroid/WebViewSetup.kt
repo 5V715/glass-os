@@ -80,6 +80,10 @@ class JsBridge(
     @JavascriptInterface
     fun fakePointerLock(): Boolean = fakePointerLockEnabled
 
+    /** Read by the shim at page load: track WebRTC connections for the debug overlay. */
+    @JavascriptInterface
+    fun debugOverlay(): Boolean = state.debugOverlay
+
     /** Page zoom for the sharp magnifier, read by the shim on every page load. */
     @JavascriptInterface
     fun pageZoom(): Float = if (!state.magnifierFollow) state.magnification else 1f

@@ -82,6 +82,8 @@ class AppState {
     var glassNotifications by mutableStateOf(false)
     var notificationText by mutableStateOf(true)
     var notificationAccess by mutableStateOf(false)
+    /** Stats overlay on the glasses (fps, stream, CPU, network, …). */
+    var debugOverlay by mutableStateOf(false)
     /** Search engine name from ServiceStore.searchEngines, or "Custom". */
     var searchEngine by mutableStateOf("DuckDuckGo")
     var customSearch by mutableStateOf("")
@@ -139,6 +141,7 @@ class AppState {
         customSearch = p.getString("customSearch", "") ?: ""
         magnifierFollow = p.getBoolean("magnifierFollow", true)
         skipDimIntro = p.getBoolean("skipDimIntro", false)
+        debugOverlay = p.getBoolean("debugOverlay", false)
     }
 
     fun save(context: Context) {
@@ -158,6 +161,7 @@ class AppState {
             .putString("customSearch", customSearch)
             .putBoolean("magnifierFollow", magnifierFollow)
             .putBoolean("skipDimIntro", skipDimIntro)
+            .putBoolean("debugOverlay", debugOverlay)
             .apply()
     }
 }
