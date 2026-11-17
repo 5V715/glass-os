@@ -189,12 +189,36 @@
   function applyStoredZoom() {
     try { if (bridge && bridge.pageZoom) setZoom(bridge.pageZoom()); } catch (e) {}
   }
+  // Follow-cursor magnifier: scale the page around the cursor with a CSS transform.
+  // The browser re-rasterises transformed content, so text stays sharp, and the
+  // point under the cursor stays put, so moving the cursor pans the view.
+  var lensZ = 1;
+  function setLens(z, x, y) {
+    var de = document.documentElement;
+    if (!de) return;
+    lensZ = z || 1;
+    if (lensZ <= 1) {
+      de.style.transform = '';
+      de.style.transformOrigin = '';
+      return;
+    }
+    var ox = (typeof x === 'number' ? x / dpr() : window.innerWidth / 2) + window.scrollX;
+    var oy = (typeof y === 'number' ? y / dpr() : window.innerHeight / 2) + window.scrollY;
+    de.style.transformOrigin = ox + 'px ' + oy + 'px';
+    de.style.transform = 'scale(' + lensZ + ')';
+  }
+  function applyStoredLens() {
+    try { if (bridge && bridge.lensZoom) setLens(bridge.lensZoom()); } catch (e) {}
+  }
+
   applyStoredZoom();
-  document.addEventListener('DOMContentLoaded', applyStoredZoom);
+  applyStoredLens();
+  document.addEventListener('DOMContentLoaded', function () { applyStoredZoom(); applyStoredLens(); });
 
   window.__arb = {
     escape: releaseAll,
     zoom: setZoom,
+    lens: setLens,
     move: function (dx, dy, x, y) {
       setPos(x, y);
       var t = target();

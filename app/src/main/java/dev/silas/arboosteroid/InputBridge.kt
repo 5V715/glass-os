@@ -61,6 +61,7 @@ class InputBridge(private val state: AppState) {
 
     fun detach() {
         appliedPageZoom = 1f
+        appliedLens = 1f
         main.removeCallbacks(flushRunnable)
         flushScheduled = false
         webView = null
@@ -107,25 +108,33 @@ class InputBridge(private val state: AppState) {
      */
     fun applyMagnifier() {
         val wv = webView ?: return
-        val m = state.magnification
-        val lens = if (state.magnifierSharp) 1f else m
-        if (lens <= 1f) {
-            if (wv.scaleX != 1f) {
-                wv.scaleX = 1f
-                wv.scaleY = 1f
-            }
-        } else {
-            wv.pivotX = cx
-            wv.pivotY = cy
-            wv.scaleX = lens
-            wv.scaleY = lens
+        // The old image-scaling lens is gone; make sure no view scale is left over.
+        if (wv.scaleX != 1f) {
+            wv.scaleX = 1f
+            wv.scaleY = 1f
         }
-        val zoom = if (state.magnifierSharp) m else 1f
-        if (zoom != appliedPageZoom) {
-            appliedPageZoom = zoom
-            js("window.__arb&&__arb.zoom($zoom)")
+        val m = state.magnification
+        val pageZoom = if (state.magnifierFollow) 1f else m
+        if (pageZoom != appliedPageZoom) {
+            appliedPageZoom = pageZoom
+            js("window.__arb&&__arb.zoom($pageZoom)")
+        }
+        val lens = if (state.magnifierFollow) m else 1f
+        if (lens > 1f || appliedLens > 1f) {
+            appliedLens = lens
+            // Coalesce: at most one lens update per looper pass while the cursor moves.
+            if (!lensScheduled) {
+                lensScheduled = true
+                main.post {
+                    lensScheduled = false
+                    js("window.__arb&&__arb.lens(${appliedLens},$cx,$cy)")
+                }
+            }
         }
     }
+
+    private var appliedLens = 1f
+    private var lensScheduled = false
 
     private var appliedPageZoom = 1f
 
