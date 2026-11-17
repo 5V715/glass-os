@@ -177,6 +177,7 @@ object Palette {
     )
 }
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 val Sora = FontFamily(
     listOf(300, 400, 500, 600, 700, 800).map { w ->
         Font(R.font.sora, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
