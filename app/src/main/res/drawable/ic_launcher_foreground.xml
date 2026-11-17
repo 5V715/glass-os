@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glass OS icon "Horizon, edge to edge": frosted glass tile (60dp, inside the
+     66dp safe zone so every launcher mask keeps a thin dark frame) with the
+     visor, rising sun and horizon line. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Glass tile: translucent aqua-white fill, brighter at the top -->
+    <path android:pathData="M40,24H68A16,16 0,0 1,84 40V68A16,16 0,0 1,68 84H40A16,16 0,0 1,24 68V40A16,16 0,0 1,40 24Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="24"
+                android:endX="54" android:endY="84"
+                android:startColor="#3DCDEFFB"
+                android:endColor="#12CDEFFB" />
+        </aapt:attr>
+    </path>
+    <!-- Hairline edge, lit from above -->
+    <path
+        android:pathData="M40,24H68A16,16 0,0 1,84 40V68A16,16 0,0 1,68 84H40A16,16 0,0 1,24 68V40A16,16 0,0 1,40 24Z"
+        android:strokeWidth="0.7">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="24"
+                android:endX="54" android:endY="84"
+                android:startColor="#8CCDEFFB"
+                android:endColor="#14CDEFFB" />
+        </aapt:attr>
+    </path>
+    <!-- Top-edge highlight -->
+    <path
+        android:pathData="M32,24.4H76"
+        android:strokeColor="#59FFFFFF"
+        android:strokeWidth="0.7"
+        android:strokeLineCap="round" />
+
+    <!-- Sun glow -->
+    <path android:pathData="M61,55.8m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="61" android:centerY="55.8"
+                android:gradientRadius="7"
+                android:startColor="#CCC9FFF8"
+                android:endColor="#007FE7DA" />
+        </aapt:attr>
+    </path>
+    <!-- Sun -->
+    <path
+        android:fillColor="#FF9FF3E8"
+        android:pathData="M61,55.8m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+
+    <!-- Visor -->
+    <path
+        android:pathData="M42.5,44.3H65.4A10.6,10.6 0,0 1,65.4 65.5H42.5A10.6,10.6 0,0 1,42.5 44.3Z"
+        android:strokeWidth="2.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32" android:startY="44"
+                android:endX="76" android:endY="66"
+                android:startColor="#FF9FF3E8"
+                android:endColor="#FF4A8FF0" />
+        </aapt:attr>
+    </path>
+    <!-- Horizon -->
+    <path
+        android:pathData="M36.3,58.8Q44.3,56.2 54,58.8T71.6,58.8"
+        android:strokeColor="#D9EEF8FB"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>
