@@ -80,10 +80,6 @@ class JsBridge(
     @JavascriptInterface
     fun fakePointerLock(): Boolean = fakePointerLockEnabled
 
-    /** Read by the shim at page load: track WebRTC connections for the debug overlay. */
-    @JavascriptInterface
-    fun debugOverlay(): Boolean = state.debugOverlay
-
     /** Page zoom for the sharp magnifier, read by the shim on every page load. */
     @JavascriptInterface
     fun pageZoom(): Float = if (!state.magnifierFollow) state.magnification else 1f
@@ -97,6 +93,30 @@ object WebViewSetup {
     private var defaultUserAgent: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
+    /** Document-start registration of the debug script; null while the overlay is off. */
+    private var debugHandler: androidx.webkit.ScriptHandler? = null
+    private var debugJs: String? = null
+
+    private fun debugScript(context: android.content.Context): String =
+        debugJs ?: context.assets.open("arb-debug.js").bufferedReader().use { it.readText() }.also { debugJs = it }
+
+    /**
+     * Hard switch for the debug overlay's page script: registered for new pages
+     * (and run once in the current one) only while on, unregistered when off.
+     */
+    fun setDebugScript(webView: WebView, enabled: Boolean) {
+        val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (enabled) {
+            if (documentStart && debugHandler == null) {
+                debugHandler = WebViewCompat.addDocumentStartJavaScript(webView, debugScript(webView.context), setOf("*"))
+            }
+            webView.evaluateJavascript(debugScript(webView.context), null)
+        } else {
+            debugHandler?.remove()
+            debugHandler = null
+        }
+    }
+
     fun configure(webView: WebView, state: AppState, jsBridge: JsBridge) {
         WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect from a desktop
         val shim = webView.context.assets.open("arb-shim.js").bufferedReader().use { it.readText() }
@@ -120,6 +140,8 @@ object WebViewSetup {
         webView.addJavascriptInterface(jsBridge, "ARB")
 
         val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        debugHandler = null
+        if (state.debugOverlay) setDebugScript(webView, true)
         if (documentStart) {
             WebViewCompat.addDocumentStartJavaScript(webView, shim, setOf("*"))
             state.log("shim: injected at document start")
@@ -136,7 +158,10 @@ object WebViewSetup {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 state.glassesUrl = url
                 state.log("loading $url")
-                if (!documentStart) view.evaluateJavascript(shim, null)
+                if (!documentStart) {
+                    view.evaluateJavascript(shim, null)
+                    if (state.debugOverlay) view.evaluateJavascript(debugScript(view.context), null)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {

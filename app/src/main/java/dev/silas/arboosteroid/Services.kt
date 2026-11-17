@@ -368,13 +368,13 @@ $empty
         }
         val offlineTile = if (offlineProvider != null) {
             """<a class="tile" href="/offline" tabindex="0">
-              <div class="icon" style="background:#1b5e6e"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#eef8fb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 21h14"></path></svg></div>
+              <div class="icon" style="background:#1b5e6e"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#eef8fb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 21h14"></path></svg></div>
               <div class="name">Offline</div>
             </a>"""
         } else ""
         val libraryTile = if (library != null && libraryAvailable()) {
             """<a class="tile" href="/library" tabindex="0">
-              <div class="icon" style="background:#3d4fb0"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#eef8fb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"></rect><rect x="10" y="4" width="5" height="16" rx="1"></rect><path d="m17 5 4 1-3 14-4-1z"></path></svg></div>
+              <div class="icon" style="background:#3d4fb0"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#eef8fb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"></rect><rect x="10" y="4" width="5" height="16" rx="1"></rect><path d="m17 5 4 1-3 14-4-1z"></path></svg></div>
               <div class="name">Library</div>
             </a>"""
         } else ""
@@ -408,44 +408,46 @@ $empty
   .glass { background: linear-gradient(180deg, rgba(170,225,255,.11), rgba(170,225,255,.05));
     border: 1px solid rgba(170,225,255,.16); box-shadow: inset 0 1px 0 rgba(170,225,255,.12), 0 20px 50px rgba(0,0,0,.35);
     backdrop-filter: blur(30px) saturate(140%); -webkit-backdrop-filter: blur(30px) saturate(140%); }
-  .layout { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; gap: 64px; padding: 48px; box-sizing: border-box; }
-  #main { display: flex; flex-direction: column; align-items: center; gap: 36px; }
+  /* The home layout is designed for a 960x540 canvas and scaled up with CSS zoom to fill
+     the glasses at any resolution (see fit() below): about 2x on a 1920x1080 viewport. */
+  .layout { position: fixed; left: 0; top: 0; width: 960px; height: 540px; display: flex; align-items: center; justify-content: center; gap: 36px; padding: 24px; box-sizing: border-box; }
+  #main { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .time { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  #clock { font-size: 128px; font-weight: 200; line-height: 1; letter-spacing: -3px; }
-  #date { font-size: 20px; color: rgba(214,236,244,.66); font-weight: 300; }
-  #search { display: flex; align-items: center; gap: 14px; width: 620px; height: 64px; border-radius: 22px; padding: 0 24px; box-sizing: border-box; }
+  #clock { font-size: 92px; font-weight: 200; line-height: 1; letter-spacing: -2px; }
+  #date { font-size: 16px; color: rgba(214,236,244,.66); font-weight: 300; }
+  #search { display: flex; align-items: center; gap: 10px; width: 470px; height: 52px; border-radius: 18px; padding: 0 18px; box-sizing: border-box; }
   #search svg { flex: none; }
   #search { cursor: text; transition: border-color .2s, background .2s, box-shadow .2s, transform .2s; }
   #search:hover { border-color: rgba(127,231,218,.55); background: linear-gradient(180deg, rgba(170,225,255,.16), rgba(170,225,255,.07)); transform: scale(1.015); }
-  #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 22px; caret-color: #7fe7da; }
+  #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 18px; caret-color: #7fe7da; }
   #q::placeholder { color: rgba(214,236,244,.5); }
   #search:focus-within { border-color: #7fe7da; box-shadow: 0 0 0 3px rgba(127,231,218,.35), 0 20px 50px rgba(0,0,0,.35); }
   /* Thick blinking cursor while the field is active and empty (the native caret is thin on the glasses). */
-  #search .caret { width: 3px; height: 30px; border-radius: 2px; background: #7fe7da; display: none; animation: blink 1.1s steps(1) infinite; margin-left: -6px; }
+  #search .caret { width: 3px; height: 24px; border-radius: 2px; background: #7fe7da; display: none; animation: blink 1.1s steps(1) infinite; margin-left: -6px; }
   #search:focus-within .caret.empty { display: block; }
   @keyframes blink { 50% { opacity: 0; } }
-  .grid { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; max-width: 900px; }
-  .tile { width: 150px; height: 150px; box-sizing: border-box; border-radius: 28px; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 14px; text-decoration: none; color: inherit; outline: none;
+  .grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 500px; }
+  .tile { width: 112px; height: 112px; box-sizing: border-box; border-radius: 22px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; text-decoration: none; color: inherit; outline: none;
     background: linear-gradient(180deg, rgba(170,225,255,.10), rgba(170,225,255,.04)); border: 1px solid rgba(170,225,255,.14);
     backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px); transition: transform .2s, background .2s, border-color .2s; }
   .tile:hover, .tile:focus { transform: translateY(-4px) scale(1.04); background: rgba(170,225,255,.16); border-color: rgba(127,231,218,.55); }
-  .icon { width: 64px; height: 64px; border-radius: 18px; position: relative; overflow: hidden; display: flex; align-items: center;
+  .icon { width: 50px; height: 50px; border-radius: 14px; position: relative; overflow: hidden; display: flex; align-items: center;
     justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
-  .icon span { font-size: 28px; font-weight: 700; color: #fff; }
-  .icon img { position: absolute; inset: 10px; width: 44px; height: 44px; object-fit: contain; }
+  .icon span { font-size: 22px; font-weight: 700; color: #fff; }
+  .icon img { position: absolute; inset: 8px; width: 34px; height: 34px; object-fit: contain; }
   .icon.has-img { background: #fff !important; }
   .icon.has-img span { visibility: hidden; }
-  .name { font-size: 16px; font-weight: 600; max-width: 132px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hint { color: rgba(214,236,244,.6); font-size: 18px; }
-  #agenda { width: 330px; max-height: 46vh; overflow: hidden; border-radius: 30px; padding: 28px; box-sizing: border-box;
+  .name { font-size: 14px; font-weight: 600; max-width: 100px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { color: rgba(214,236,244,.6); font-size: 15px; }
+  #agenda { width: 270px; max-height: 46%; overflow: hidden; border-radius: 24px; padding: 20px; box-sizing: border-box;
     cursor: pointer; outline: none; transition: max-height .6s ease, width .4s ease, border-color .3s, background .3s; }
   #agenda .more { display: none; }
-  #agenda:hover, #agenda:focus { max-height: 86vh; width: 370px; border-color: rgba(127,231,218,.5); }
+  #agenda:hover, #agenda:focus { max-height: 92%; width: 300px; border-color: rgba(127,231,218,.5); }
   #agenda:hover .more, #agenda:focus .more { display: flex; animation: fadein .4s ease; }
   #agenda:hover .ev-day.more, #agenda:focus .ev-day.more { display: block; }
   @keyframes fadein { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
-  .ev-hint { font-size: 13px; color: rgba(214,236,244,.45); margin-top: 6px; opacity: 0; transition: opacity .3s; }
+  .ev-hint { font-size: 11px; color: rgba(214,236,244,.45); margin-top: 6px; opacity: 0; transition: opacity .3s; }
   #agenda:hover .ev-hint, #agenda:focus .ev-hint { opacity: 1; }
   /* Month view */
   #month { position: fixed; inset: 24px 32px; border-radius: 34px; padding: 24px 28px; box-sizing: border-box; display: none;
@@ -475,13 +477,13 @@ $empty
   .d-time { font-size: 26px; color: rgba(214,236,244,.8); min-width: 220px; }
   .d-title { font-size: 34px; font-weight: 600; line-height: 1.25; }
   .d-empty { font-size: 30px; color: rgba(214,236,244,.7); }
-  .ev-day { font-size: 13px; color: rgba(214,236,244,.66); text-transform: uppercase; letter-spacing: 2px; margin: 18px 0 10px; }
+  .ev-day { font-size: 12px; color: rgba(214,236,244,.66); text-transform: uppercase; letter-spacing: 2px; margin: 18px 0 10px; }
   .ev-day:first-child { margin-top: 0; }
   .ev { display: flex; gap: 14px; margin-bottom: 16px; }
   .ev-bar { width: 4px; border-radius: 2px; flex: none; }
-  .ev-title { font-size: 18px; font-weight: 600; }
-  .ev-time { font-size: 14px; color: rgba(214,236,244,.66); margin-top: 3px; }
-  .ev-empty { font-size: 17px; color: rgba(214,236,244,.6); }
+  .ev-title { font-size: 15px; font-weight: 600; }
+  .ev-time { font-size: 12px; color: rgba(214,236,244,.66); margin-top: 3px; }
+  .ev-empty { font-size: 14px; color: rgba(214,236,244,.6); }
 </style>
 </head><body>
 <div class="bg"><div class="pool p1"></div><div class="pool p2"></div><div class="pool p3"></div></div>
@@ -489,7 +491,7 @@ $empty
   <div id="main">
     <div class="time"><div id="clock"></div><div id="date"></div></div>
     <form id="search" class="glass">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(214,236,244,.66)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(214,236,244,.66)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
       <span class="caret empty" id="caret"></span>
       <input id="q" type="text" placeholder="Search or enter address" autocomplete="off">
     </form>
@@ -519,6 +521,19 @@ $libraryTile
     document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   }
   tick(); setInterval(tick, 10000);
+  // Scale the 960x540 home layout to fill the viewport (keeps proportions at any resolution).
+  function fit() {
+    var el = document.querySelector('.layout');
+    // More tile rows than fit in 540 px: shrink a little so nothing is cut off.
+    var need = Math.max(540, document.getElementById('main').scrollHeight + 48);
+    var z = Math.min(innerWidth / 960, innerHeight / need);
+    el.style.zoom = z;
+    // Use the full viewport: stretch the design canvas along the longer side.
+    el.style.width = (innerWidth / z) + 'px';
+    el.style.height = (innerHeight / z) + 'px';
+  }
+  fit(); addEventListener('resize', fit);
+  if (document.fonts) document.fonts.ready.then(fit);
   try {
     if (window.ARB) ARB.log('home: reduced motion=' + matchMedia('(prefers-reduced-motion: reduce)').matches +
       ', animations=' + document.getAnimations().length);

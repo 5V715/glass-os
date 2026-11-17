@@ -116,10 +116,12 @@ internal fun ServiceDialog(service: Service, isNew: Boolean, state: AppState, co
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
-                Text("Browser identity on the glasses", style = MaterialTheme.typography.labelMedium)
-                Segmented(
-                    options = UaMode.entries.map { it.label },
-                    selected = UaMode.entries.indexOf(ua),
+                DropdownSetting(
+                    "Browser identity on the glasses",
+                    null,
+                    UaMode.entries.map { it.label },
+                    UaMode.entries.indexOf(ua),
+                    horizontalPadding = 0.dp,
                 ) { ua = UaMode.entries[it] }
                 Text(ua.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

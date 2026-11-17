@@ -29,35 +29,42 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-/** Small monospace stats panel in the top-left corner of the glasses. */
-class DebugOverlayView(context: Context) : TextView(context) {
+/**
+ * Stats panel centred in the lower half of the glasses, in two columns.
+ * Text size follows the display height so it reads the same at any resolution.
+ */
+class DebugOverlayView(context: Context, displayHeightPx: Int) : android.widget.LinearLayout(context) {
+    val colLeft = column(displayHeightPx)
+    val colRight = column(displayHeightPx)
+
     init {
-        typeface = Typeface.MONOSPACE
-        setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        setLineSpacing(0f, 1.1f)
-        val pad = dp(12)
-        setPadding(pad, dp(10), pad, dp(10))
+        orientation = HORIZONTAL
+        val pad = displayHeightPx / 45
+        setPadding(pad, pad * 3 / 4, pad, pad * 3 / 4)
         background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(Color.argb(200, 6, 22, 30))
-            setStroke(dp(1), Color.argb(70, 160, 230, 240))
+            cornerRadius = displayHeightPx / 40f
+            setColor(Color.argb(215, 6, 22, 30))
+            setStroke(2, Color.argb(80, 160, 230, 240))
         }
+        addView(colLeft)
+        addView(colRight, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = pad * 2 })
         isClickable = false
         isFocusable = false
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun column(h: Int) = TextView(context).apply {
+        typeface = Typeface.MONOSPACE
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, h / 38f)
+        setLineSpacing(0f, 1.12f)
+    }
 
     companion object {
-        fun layoutParams(context: Context): FrameLayout.LayoutParams {
-            val m = (20 * context.resources.displayMetrics.density).toInt()
-            return FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START,
-            ).apply { setMargins(m, m, m, m) }
-        }
+        fun layoutParams(displayHeightPx: Int) = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+        ).apply { bottomMargin = displayHeightPx / 14 }
     }
 }
 
@@ -68,10 +75,13 @@ class DebugOverlayView(context: Context) : TextView(context) {
  */
 class DebugMonitor(private val context: Context, private val state: AppState) {
     var inputCounter: () -> Long = { 0L }
+    /** Turns input counting on only while the overlay runs. */
+    var onRunning: (Boolean) -> Unit = {}
     var videoStats: () -> List<String> = { emptyList() }
 
     private val main = Handler(Looper.getMainLooper())
     private var presentation: GlassesPresentation? = null
+    private var view: DebugOverlayView? = null
     private var running = false
 
     // Frame metrics of the glasses window (counted on a background thread).
@@ -111,10 +121,13 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
         val p = presentation ?: return
         if (running) return
         running = true
-        p.debug.visibility = android.view.View.VISIBLE
-        p.debug.bringToFront() // above the video controls…
-        p.cursor.bringToFront() // …but below the cursor
-        p.debug.text = "Debug overlay…"
+        val h = p.display.mode.physicalHeight
+        val v = DebugOverlayView(p.context, h)
+        v.colLeft.text = "Debug overlay…"
+        p.root.addView(v, p.root.indexOfChild(p.cursor), DebugOverlayView.layoutParams(h)) // above video, below cursor
+        view = v
+        onRunning(true)
+        WebViewSetup.setDebugScript(p.webView, true)
         val window = p.window
         if (window != null) {
             val t = HandlerThread("frame-metrics").also { it.start() }
@@ -139,9 +152,12 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
         metricsWindow = null
         metricsThread?.quitSafely()
         metricsThread = null
+        onRunning(false)
+        view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        view = null
         presentation?.let {
-            it.debug.visibility = android.view.View.GONE
-            it.webView.evaluateJavascript("window.__arb&&__arb.dbg&&__arb.dbg(false)", null)
+            it.webView.evaluateJavascript("window.__arbDbg&&__arbDbg(false)", null)
+            WebViewSetup.setDebugScript(it.webView, false)
         }
         page = null
     }
@@ -155,22 +171,25 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
             if (!running) return
             val p = presentation ?: return
             // Ask the shim for page stats; the answer is shown on the next tick.
-            p.webView.evaluateJavascript("window.__arb&&__arb.dbg?__arb.dbg(true):null") { json ->
+            p.webView.evaluateJavascript("window.__arbDbg?__arbDbg(true):null") { json ->
                 page = runCatching {
                     val s = JSONObject("{\"v\":$json}").opt("v")
                     if (s is String) JSONObject(s) else null
                 }.getOrNull()
             }
-            p.debug.text = render(p)
+            val (l, r) = render(p)
+            view?.colLeft?.text = l
+            view?.colRight?.text = r
             main.postDelayed(this, 1000)
         }
     }
 
-    private fun render(p: GlassesPresentation): String {
+    private fun render(p: GlassesPresentation): Pair<String, String> {
         val now = SystemClock.elapsedRealtime()
         val secs = ((now - lastTick).coerceAtLeast(1)) / 1000.0
         lastTick = now
-        val lines = mutableListOf<String>()
+        var lines = mutableListOf<String>()
+        val leftLines = lines
 
         // Display + frames of the glasses window
         val mode = p.display.mode
@@ -189,6 +208,7 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
             if (pg.has("heap")) pageLine.append("  js heap ${pg.optInt("heap")} MB")
             lines += pageLine.toString()
             lines += "  ${pg.optString("host").ifEmpty { "–" }}"
+            if (pg.has("vw")) lines += "  viewport ${pg.optInt("vw")}×${pg.optInt("vh")} css px · dpr ${fmt1(pg.optDouble("dpr", 1.0))}"
             pg.optJSONObject("rtc")?.let { r ->
                 lines += ""
                 lines += "STREAM (WebRTC)"
@@ -199,19 +219,19 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
             }
         }
 
-        // Local video
+        // Right column
+        lines = mutableListOf()
         val v = videoStats()
         if (v.isNotEmpty()) {
-            lines += ""
             lines += "VIDEO"
             v.forEach { lines += "  $it" }
+            lines += ""
         }
 
         // Input
         val inputs = inputCounter()
         val perSec = (inputs - lastInput) / secs
         lastInput = inputs
-        lines += ""
         lines += "INPUT ${fmt0(perSec)} ev/s  pad ${if (state.gamepadActive) "yes" else "no"}  lock ${if (state.pointerLocked) "yes" else "no"}"
 
         // CPU / memory
@@ -237,7 +257,7 @@ class DebugMonitor(private val context: Context, private val state: AppState) {
         val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         lines += "PHONE bat $level %${if (charging) " ⚡" else ""}  ${fmt1(temp)} °C  thermal ${thermal()}"
 
-        return lines.joinToString("\n")
+        return leftLines.joinToString("\n") to lines.joinToString("\n")
     }
 
     /** utime + stime of this process in clock ticks (normally 100 per second). */

@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         gamepad = GamepadBridge(state)
         debugMonitor = DebugMonitor(applicationContext, state).also { m ->
             m.inputCounter = { bridge.inputEvents }
+            m.onRunning = { bridge.countInput = it }
             m.videoStats = { video.debugStats() }
         }
         jellyfin = JellyfinRepo(this) { state.log(it) }
@@ -641,8 +642,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
     override fun videoTogglePlay() = video.togglePlay()
     override fun videoSeekBy(deltaMs: Long) = video.seekBy(deltaMs)
     override fun videoSeekTo(positionMs: Long) = video.seekTo(positionMs)
-    override fun videoCycleAudio() = video.cycleAudio()
-    override fun videoCycleSubtitles() = video.cycleSubtitles()
+    override fun videoTracks(type: Int) = video.trackOptions(type)
+    override fun videoSelectTrack(type: Int, index: Int) = video.selectTrack(type, index)
     override fun videoStop() = video.stop()
     override fun videoPositionMs(): Long = video.positionMs
     override fun videoDurationMs(): Long = video.durationMs

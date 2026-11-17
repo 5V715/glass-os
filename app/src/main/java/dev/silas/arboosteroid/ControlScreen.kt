@@ -150,8 +150,8 @@ interface GlassesControls {
     fun videoTogglePlay()
     fun videoSeekBy(deltaMs: Long)
     fun videoSeekTo(positionMs: Long)
-    fun videoCycleAudio()
-    fun videoCycleSubtitles()
+    fun videoTracks(type: Int): List<VideoController.TrackOption>
+    fun videoSelectTrack(type: Int, index: Int)
     fun videoStop()
     fun videoPositionMs(): Long
     fun videoDurationMs(): Long
@@ -1636,8 +1636,8 @@ private fun NowPlaying(state: AppState, controls: GlassesControls, title: String
             RoundButton(AppIcons.Forward, "Forward 30 seconds", 56) { controls.videoSeekBy(30_000) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            KeyButton("Audio: ${state.audioTrackLabel ?: "–"}", state.audioTrackCount > 1) { controls.videoCycleAudio() }
-            KeyButton("Subtitles: ${state.subtitleTrackLabel ?: "Off"}", state.subtitleTrackCount > 0) { controls.videoCycleSubtitles() }
+            TrackDropdown("Audio", state.audioTrackLabel ?: "–", state.audioTrackCount > 1, androidx.media3.common.C.TRACK_TYPE_AUDIO, controls)
+            TrackDropdown("Subtitles", state.subtitleTrackLabel ?: "Off", state.subtitleTrackCount > 0, androidx.media3.common.C.TRACK_TYPE_TEXT, controls)
             KeyButton("Stop", true) { controls.videoStop() }
         }
     }
@@ -1686,16 +1686,14 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
         ) {
             Caption("Input")
             Group {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Mouse injection", fontSize = 15.sp)
-                    Text("Auto uses script events while a game locks the pointer", fontSize = 12.sp, color = Palette.Muted)
-                    Segmented(
-                        options = MouseMode.entries.map { it.label },
-                        selected = MouseMode.entries.indexOf(state.mouseMode),
-                    ) {
-                        state.mouseMode = MouseMode.entries[it]
-                        bridge.onModeChanged()
-                    }
+                DropdownSetting(
+                    "Mouse injection",
+                    "Auto uses script events while a game locks the pointer",
+                    MouseMode.entries.map { it.label },
+                    MouseMode.entries.indexOf(state.mouseMode),
+                ) {
+                    state.mouseMode = MouseMode.entries[it]
+                    bridge.onModeChanged()
                 }
                 Divider()
                 SliderItem("Mouse sensitivity", state.sensitivity, 0.1f..5f) { state.sensitivity = it }
@@ -1719,15 +1717,14 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                         modifier = Modifier.padding(16.dp),
                     )
                 } else {
-                    ModeItem("Automatic", "Let the phone decide", state.preferredModeId == 0) { controls.setDisplayMode(0) }
-                    state.displayModes.forEach { mode ->
-                        Divider()
-                        ModeItem(
-                            mode.label,
-                            if (mode.active) "Active now" else null,
-                            state.preferredModeId == mode.id,
-                        ) { controls.setDisplayMode(mode.id) }
-                    }
+                    val modes = state.displayModes.toList()
+                    DropdownSetting(
+                        "Display mode",
+                        "Resolution and refresh rate of the glasses",
+                        listOf("Automatic") + modes.map { it.label },
+                        if (state.preferredModeId == 0) 0 else modes.indexOfFirst { it.id == state.preferredModeId } + 1,
+                        optionDetail = { i -> if (i == 0) "Let the phone decide" else if (modes[i - 1].active) "Active now" else null },
+                    ) { i -> controls.setDisplayMode(if (i == 0) 0 else modes[i - 1].id) }
                 }
             }
 
@@ -1752,14 +1749,14 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
 
             Caption("Search")
             Group {
-                (ServiceStore.searchEngines.map { it.first } + "Custom").forEachIndexed { i, name ->
-                    if (i > 0) Divider()
-                    ModeItem(
-                        name,
-                        if (name == "Custom") "Your own URL with %s for the search terms" else null,
-                        state.searchEngine == name,
-                    ) { controls.setSearchEngine(name, state.customSearch) }
-                }
+                val engines = ServiceStore.searchEngines.map { it.first } + "Custom"
+                DropdownSetting(
+                    "Search engine",
+                    "Used for searches from the address bar and the glasses",
+                    engines,
+                    engines.indexOf(state.searchEngine).coerceAtLeast(0),
+                    optionDetail = { i -> if (engines[i] == "Custom") "Your own URL with %s for the search terms" else null },
+                ) { i -> controls.setSearchEngine(engines[i], state.customSearch) }
                 if (state.searchEngine == "Custom") {
                     var custom by remember { mutableStateOf(state.customSearch) }
                     OutlinedTextField(
@@ -1877,6 +1874,88 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (isSelected) Palette.AccentText else Palette.Muted,
                     maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Button showing the current track; opens a dropdown of all tracks. */
+@Composable
+private fun TrackDropdown(label: String, current: String, enabled: Boolean, type: Int, controls: GlassesControls) {
+    var open by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(emptyList<VideoController.TrackOption>()) }
+    Box {
+        KeyButton("$label: $current ▾", enabled) {
+            options = controls.videoTracks(type)
+            open = options.isNotEmpty()
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, o ->
+                DropdownMenuItem(
+                    text = { Text(o.label, fontWeight = if (o.selected) FontWeight.Bold else FontWeight.Normal) },
+                    trailingIcon = if (o.selected) ({ Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Palette.AccentText) }) else null,
+                    onClick = {
+                        controls.videoSelectTrack(type, i)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Settings row showing the current choice; tap opens a dropdown with all options. */
+@Composable
+fun DropdownSetting(
+    title: String,
+    detail: String?,
+    options: List<String>,
+    selected: Int,
+    optionDetail: (Int) -> String? = { null },
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    onSelect: (Int) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = title) { open = true }
+                .padding(horizontal = horizontalPadding, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp)
+                if (detail != null) Text(detail, fontSize = 12.sp, color = Palette.Muted)
+            }
+            Text(
+                options.getOrNull(selected) ?: "–",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Palette.AccentText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 180.dp),
+            )
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Palette.Muted)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, o ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(o, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal)
+                            optionDetail(i)?.let { Text(it, fontSize = 12.sp, color = Palette.Muted) }
+                        }
+                    },
+                    trailingIcon = if (i == selected) ({ Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Palette.AccentText) }) else null,
+                    onClick = {
+                        open = false
+                        onSelect(i)
+                    },
                 )
             }
         }

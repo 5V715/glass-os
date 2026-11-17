@@ -58,6 +58,7 @@ import dev.silas.arboosteroid.AppState
 import dev.silas.arboosteroid.GlassesControls
 import dev.silas.arboosteroid.Palette
 import dev.silas.arboosteroid.Screen
+import dev.silas.arboosteroid.DropdownSetting
 import dev.silas.arboosteroid.Segmented
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -234,10 +235,14 @@ private fun StorageCard(repo: JellyfinRepo) {
             )
         }
         if (volumes.size > 1) {
-            Text("Save new downloads to", fontSize = 13.sp)
-            Segmented(volumes.map { it.label }, volumes.indexOfFirst { it.index == repo.storageIndex }.coerceAtLeast(0)) {
-                repo.setStorage(volumes[it].index)
-            }
+            DropdownSetting(
+                "Save new downloads to",
+                null,
+                volumes.map { it.label },
+                volumes.indexOfFirst { it.index == repo.storageIndex }.coerceAtLeast(0),
+                optionDetail = { i -> "${formatBytes(volumes[i].freeBytes)} free" },
+                horizontalPadding = 0.dp,
+            ) { repo.setStorage(volumes[it].index) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { repo.deleteAll { it.played && it.status == OfflineItem.Status.DONE } }, enabled = watched.isNotEmpty()) {
@@ -435,11 +440,7 @@ private fun SeriesView(repo: JellyfinRepo, session: JfSession, series: JfItem, o
             Loading()
             return@Column
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            seasonList.forEachIndexed { i, s ->
-                FilterChip(selected = i == selected, onClick = { selected = i }, label = { Text(s.name) })
-            }
-        }
+        DropdownSetting("Season", null, seasonList.map { it.name }, selected, horizontalPadding = 0.dp) { selected = it }
         val eps = episodes
         if (eps != null && eps.isNotEmpty()) {
             val missing = eps.filter { !repo.isDownloaded(it.id) }
