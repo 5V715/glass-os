@@ -86,7 +86,7 @@ object WebViewSetup {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                homeResponse(request)
+                homeResponse(view.context.applicationContext, request)
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 state.glassesUrl = url
@@ -130,13 +130,28 @@ object WebViewSetup {
         }
     }
 
-    private fun homeResponse(request: WebResourceRequest): WebResourceResponse? {
+    /** Local resources for the glasses Home page: the page itself, its font and cached favicons. */
+    private fun homeResponse(context: android.content.Context, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
-        if (url.host != HomePage.HOST || url.path != "/home") return null
-        return WebResourceResponse(
-            "text/html", "utf-8",
-            ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
-        )
+        if (url.host != HomePage.HOST) return null
+        val path = url.path.orEmpty()
+        return when {
+            path == "/home" -> WebResourceResponse(
+                "text/html", "utf-8",
+                ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
+            )
+            path == "/fonts/sora.ttf" -> WebResourceResponse("font/ttf", null, context.assets.open("fonts/sora.ttf"))
+            path.startsWith("/favicon/") -> {
+                val host = path.removePrefix("/favicon/")
+                // Runs on the WebView's IO thread, so a blocking fetch is fine here.
+                val bytes = Favicons.cachedBytes(context, host)
+                    ?: kotlinx.coroutines.runBlocking { Favicons.load(context, "https://$host/") }
+                        ?.let { Favicons.cachedBytes(context, host) }
+                if (bytes != null) WebResourceResponse("image/png", null, ByteArrayInputStream(bytes))
+                else WebResourceResponse("image/png", null, 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            else -> null
+        }
     }
 
     /**
