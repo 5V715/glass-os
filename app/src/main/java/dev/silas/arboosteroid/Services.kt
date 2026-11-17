@@ -100,6 +100,23 @@ object HomePage {
     @Volatile
     var calendarProvider: (() -> List<CalEvent>)? = null
 
+    /** Events in [from, to) for the month view; set together with [calendarProvider]. */
+    @Volatile
+    var calendarRange: ((Long, Long) -> List<CalEvent>)? = null
+
+    /** JSON for /calendar.json?from=&to= (month view). */
+    fun calendarJson(from: Long, to: Long): String {
+        val events = calendarRange?.let { runCatching { it(from, to) }.getOrNull() }.orEmpty()
+        val array = org.json.JSONArray()
+        events.forEach { e ->
+            array.put(
+                org.json.JSONObject().put("t", e.title).put("b", e.begin).put("e", e.end).put("a", e.allDay)
+                    .put("c", String.format(java.util.Locale.ROOT, "#%06X", 0xFFFFFF and e.color)),
+            )
+        }
+        return array.toString()
+    }
+
     fun isHome(url: String?): Boolean = url != null && url.startsWith(URL)
 
     private fun esc(s: String) = s
@@ -120,17 +137,24 @@ object HomePage {
             var lastDay = -1
             events.joinToString("") { e ->
                 val day = CalendarSource.dayIndex(e.begin, startOfToday)
+                val more = if (day >= 2) " more" else ""
                 val head = if (day != lastDay) {
                     lastDay = day
-                    "<div class=\"ev-day\">" + (if (day == 0) "Today" else if (day == 1) "Tomorrow" else "Later") + "</div>"
+                    val label = when (day) {
+                        0 -> "Today"
+                        1 -> "Tomorrow"
+                        else -> java.text.SimpleDateFormat("EEEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(e.begin))
+                    }
+                    "<div class=\"ev-day$more\">$label</div>"
                 } else ""
                 val color = String.format(java.util.Locale.ROOT, "#%06X", 0xFFFFFF and e.color)
-                head + "<div class=\"ev\"><span class=\"ev-bar\" style=\"background:" + color + "\"></span><div>" +
+                head + "<div class=\"ev$more\"><span class=\"ev-bar\" style=\"background:" + color + "\"></span><div>" +
                     "<div class=\"ev-title\">" + esc(e.title) + "</div>" +
                     "<div class=\"ev-time\">" + esc(CalendarSource.timeLabel(e)) + "</div></div></div>"
             }
         }
-        return "<aside id=\"agenda\" class=\"glass\">$items</aside>"
+        val hint = "<div class=\"ev-hint\">Click for the month view</div>"
+        return "<aside id=\"agenda\" class=\"glass\" tabindex=\"0\" role=\"button\" aria-label=\"Calendar\">$items$hint</aside>"
     }
 
     fun html(): String {
@@ -199,7 +223,33 @@ object HomePage {
   .icon.has-img span { visibility: hidden; }
   .name { font-size: 16px; font-weight: 600; max-width: 132px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { color: rgba(214,236,244,.6); font-size: 18px; }
-  #agenda { width: 330px; max-height: 78vh; overflow: hidden; border-radius: 30px; padding: 28px; box-sizing: border-box; }
+  #agenda { width: 330px; max-height: 46vh; overflow: hidden; border-radius: 30px; padding: 28px; box-sizing: border-box;
+    cursor: pointer; outline: none; transition: max-height .6s ease, width .4s ease, border-color .3s, background .3s; }
+  #agenda .more { display: none; }
+  #agenda:hover, #agenda:focus { max-height: 86vh; width: 370px; border-color: rgba(127,231,218,.5); }
+  #agenda:hover .more, #agenda:focus .more { display: flex; animation: fadein .4s ease; }
+  #agenda:hover .ev-day.more, #agenda:focus .ev-day.more { display: block; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
+  .ev-hint { font-size: 13px; color: rgba(214,236,244,.45); margin-top: 6px; opacity: 0; transition: opacity .3s; }
+  #agenda:hover .ev-hint, #agenda:focus .ev-hint { opacity: 1; }
+  /* Month view */
+  #month { position: fixed; inset: 40px 60px; border-radius: 34px; padding: 28px 32px; box-sizing: border-box; display: none;
+    flex-direction: column; gap: 14px; z-index: 10; background: linear-gradient(180deg, rgba(8,36,48,.92), rgba(6,24,36,.92)); }
+  #month.open { display: flex; animation: fadein .35s ease; }
+  .m-head { display: flex; align-items: center; gap: 16px; }
+  .m-title { flex: 1; font-size: 30px; font-weight: 600; }
+  .m-btn { min-width: 52px; height: 52px; border-radius: 16px; border: 1px solid rgba(170,225,255,.2); background: rgba(170,225,255,.08);
+    color: #eef8fb; font: inherit; font-size: 20px; cursor: pointer; padding: 0 16px; }
+  .m-btn:hover, .m-btn:focus { border-color: rgba(127,231,218,.6); outline: none; }
+  .m-grid { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; min-height: 0; }
+  .m-dow { font-size: 13px; color: rgba(214,236,244,.6); text-transform: uppercase; letter-spacing: 2px; padding: 0 6px; align-self: end; }
+  .m-day { border-radius: 14px; background: rgba(170,225,255,.05); border: 1px solid rgba(170,225,255,.08); padding: 6px 8px; overflow: hidden;
+    display: flex; flex-direction: column; gap: 3px; min-height: 0; }
+  .m-day.other { opacity: .35; }
+  .m-day.today { border-color: rgba(127,231,218,.7); background: rgba(127,231,218,.10); }
+  .m-num { font-size: 15px; font-weight: 600; }
+  .m-ev { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 6px; border-left: 3px solid; }
+  .m-more { font-size: 11px; color: rgba(214,236,244,.6); }
   .ev-day { font-size: 13px; color: rgba(214,236,244,.66); text-transform: uppercase; letter-spacing: 2px; margin: 18px 0 10px; }
   .ev-day:first-child { margin-top: 0; }
   .ev { display: flex; gap: 14px; margin-bottom: 16px; }
@@ -224,6 +274,15 @@ $tiles
   </div>
   $agenda
 </div>
+<section id="month" class="glass" aria-label="Month view">
+  <div class="m-head">
+    <button class="m-btn" id="m-prev" aria-label="Previous month">‹</button>
+    <div class="m-title" id="m-title"></div>
+    <button class="m-btn" id="m-next" aria-label="Next month">›</button>
+    <button class="m-btn" id="m-close" aria-label="Close">Close</button>
+  </div>
+  <div class="m-grid" id="m-grid"></div>
+</section>
 <script>
   function tick() {
     var d = new Date();
@@ -245,6 +304,57 @@ $tiles
     else url = '__SEARCH__' + encodeURIComponent(t);
     location.href = url;
   });
+  // ---- Month view (opened by clicking the agenda)
+  var month = document.getElementById('month');
+  var shown = new Date(); shown.setDate(1); shown.setHours(0, 0, 0, 0);
+  function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  function renderMonth() {
+    var first = new Date(shown);
+    var start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7)); // Monday-first grid
+    var end = new Date(start); end.setDate(start.getDate() + 42);
+    document.getElementById('m-title').textContent = first.toLocaleDateString([], { month: 'long', year: 'numeric' });
+    fetch('/calendar.json?from=' + start.getTime() + '&to=' + end.getTime()).then(function (r) { return r.json(); }).catch(function () { return []; })
+      .then(function (events) {
+        var grid = document.getElementById('m-grid');
+        var html = '';
+        for (var i = 0; i < 7; i++) {
+          var dow = new Date(start); dow.setDate(start.getDate() + i);
+          html += '<div class="m-dow">' + dow.toLocaleDateString([], { weekday: 'short' }) + '</div>';
+        }
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        for (var d = 0; d < 42; d++) {
+          var day = new Date(start); day.setDate(start.getDate() + d);
+          var next = new Date(day); next.setDate(day.getDate() + 1);
+          var evs = events.filter(function (e) { return e.b < next.getTime() && e.e > day.getTime(); });
+          var cls = 'm-day' + (day.getMonth() !== first.getMonth() ? ' other' : '') + (day.getTime() === today.getTime() ? ' today' : '');
+          html += '<div class="' + cls + '"><div class="m-num">' + day.getDate() + '</div>';
+          evs.slice(0, 3).forEach(function (e) {
+            var time = e.a ? '' : new Date(e.b).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ';
+            html += '<div class="m-ev" style="border-color:' + e.c + '">' + esc(time + e.t) + '</div>';
+          });
+          if (evs.length > 3) html += '<div class="m-more">+' + (evs.length - 3) + ' more</div>';
+          html += '</div>';
+        }
+        grid.innerHTML = html;
+      });
+  }
+  function openMonth() { shown = new Date(); shown.setDate(1); shown.setHours(0, 0, 0, 0); month.classList.add('open'); renderMonth(); document.getElementById('m-close').focus(); }
+  function closeMonth() { month.classList.remove('open'); var a = document.getElementById('agenda'); if (a) a.focus(); }
+  var agendaEl = document.getElementById('agenda');
+  if (agendaEl) {
+    agendaEl.addEventListener('click', openMonth);
+    agendaEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMonth(); } });
+  }
+  document.getElementById('m-prev').addEventListener('click', function () { shown.setMonth(shown.getMonth() - 1); renderMonth(); });
+  document.getElementById('m-next').addEventListener('click', function () { shown.setMonth(shown.getMonth() + 1); renderMonth(); });
+  document.getElementById('m-close').addEventListener('click', closeMonth);
+  document.addEventListener('keydown', function (e) {
+    if (!month.classList.contains('open')) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeMonth(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); shown.setMonth(shown.getMonth() - 1); renderMonth(); }
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); shown.setMonth(shown.getMonth() + 1); renderMonth(); }
+  }, true);
+
   var tiles = Array.prototype.slice.call(document.querySelectorAll('.tile'));
   if (tiles.length) tiles[0].focus();
   document.addEventListener('keydown', function (e) {
