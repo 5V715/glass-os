@@ -27,11 +27,6 @@ class JsBridge(
     private val main = Handler(Looper.getMainLooper())
 
     @JavascriptInterface
-    fun onFullscreen(active: Boolean) {
-        main.post { state.pageFullscreen = active }
-    }
-
-    @JavascriptInterface
     fun onPointerLock(locked: Boolean) {
         main.post { onPointerLockChanged(locked) }
     }
@@ -99,7 +94,6 @@ object WebViewSetup {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 state.glassesUrl = url
-                state.pageFullscreen = false
                 state.log("loading $url")
                 if (!documentStart) view.evaluateJavascript(shim, null)
             }
