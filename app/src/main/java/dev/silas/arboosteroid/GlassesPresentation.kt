@@ -38,6 +38,8 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
         private set
     lateinit var playerView: PlayerView
         private set
+    lateinit var root: FrameLayout
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +47,7 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
         )
-        val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
         webView = GlassesWebView(context)
         cursor = CursorView(context)
         playerView = PlayerView(context).apply {

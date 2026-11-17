@@ -79,6 +79,7 @@ class VideoController(private val context: Context, private val state: AppState)
                 progressListener = null
                 saveProgress(finished = true)
                 stop()
+                onEnded?.invoke()
             }
         }
 
@@ -89,14 +90,62 @@ class VideoController(private val context: Context, private val state: AppState)
 
     // ------------------------------------------------------------ lifecycle
 
+    /** Large glass controls on the glasses; null while no glasses are connected. */
+    var overlay: VideoOverlay? = null
+        private set
+
+    /** Title of the next queued item, or null. */
+    var upNextProvider: (() -> String?)? = null
+    var onNext: (() -> Unit)? = null
+    /** Called after an item played to its end (used for the play queue). */
+    var onEnded: (() -> Unit)? = null
+
+    private val overlayActions = object : VideoOverlay.Actions {
+        override fun seekBy(deltaMs: Long) = this@VideoController.seekBy(deltaMs)
+        override fun seekToFraction(fraction: Float) = seekTo((durationMs * fraction).toLong())
+        override fun togglePlay() = this@VideoController.togglePlay()
+        override fun next() { onNext?.invoke() }
+        override fun cycleAudio() = this@VideoController.cycleAudio()
+        override fun cycleSubtitles() = this@VideoController.cycleSubtitles()
+        override fun close() = stop()
+    }
+
+    private val overlayTicker = object : Runnable {
+        override fun run() {
+            val o = overlay ?: return
+            if (o.visibility == View.VISIBLE) refreshOverlay()
+            ticker.postDelayed(this, 500)
+        }
+    }
+
+    private fun refreshOverlay() {
+        val p = player ?: return
+        overlay?.update(
+            state.videoTitle.orEmpty(), p.currentPosition, durationMs, p.isPlaying,
+            upNextProvider?.invoke(), state.audioTrackLabel, state.subtitleTrackLabel,
+        )
+    }
+
     fun attach(presentation: GlassesPresentation?) {
         this.presentation = presentation
+        overlay?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        overlay = presentation?.let { p ->
+            VideoOverlay(p.context, overlayActions).also { o ->
+                p.root.addView(
+                    o,
+                    p.root.indexOfChild(p.cursor),
+                    android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        }
+        ticker.removeCallbacks(overlayTicker)
+        if (overlay != null) ticker.post(overlayTicker)
         presentation?.playerView?.let { view ->
             view.player = player
-            view.useController = true
-            view.controllerShowTimeoutMs = 2500
-            view.setShowNextButton(false)
-            view.setShowPreviousButton(false)
+            view.useController = false
             view.keepScreenOn = true
         }
         updateVisibility()
@@ -114,7 +163,7 @@ class VideoController(private val context: Context, private val state: AppState)
         val p = presentation ?: return
         val active = state.videoTitle != null
         p.playerView.visibility = if (active) View.VISIBLE else View.GONE
-        p.cursor.visibility = if (active) View.INVISIBLE else View.VISIBLE
+        if (!active) overlay?.hideNow()
         // Pause page media/timers while the video covers it.
         if (active) p.webView.onPause() else p.webView.onResume()
     }
@@ -225,9 +274,12 @@ class VideoController(private val context: Context, private val state: AppState)
     val positionMs: Long get() = player?.currentPosition ?: 0
     val durationMs: Long get() = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
 
-    private fun showOsd() {
-        presentation?.playerView?.showController()
+    /** Shows the glass controls on the glasses (called on any input while a video plays). */
+    fun showOsd() {
+        overlay?.poke()
+        refreshOverlay()
     }
+
 
     // --------------------------------------------------------------- tracks
 

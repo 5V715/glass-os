@@ -156,6 +156,14 @@ object HomePage {
         val kind: String, // "jellyfin" or "local"
     )
 
+    /** Jellyfin catalog/downloads on the glasses (null until the activity sets it up). */
+    @Volatile
+    var library: dev.silas.arboosteroid.jellyfin.GlassesLibrary? = null
+
+    /** True when a Jellyfin account is signed in (shows the Library tile). */
+    @Volatile
+    var libraryAvailable: () -> Boolean = { false }
+
     /** Snapshot provider for the offline library page; called on the WebView IO thread. */
     @Volatile
     var offlineProvider: (() -> List<OfflineEntry>)? = null
@@ -164,17 +172,25 @@ object HomePage {
         val entries = offlineProvider?.let { runCatching { it() }.getOrNull() }.orEmpty()
         val sections = entries.groupBy { it.group }.entries.joinToString("\n") { (group, items) ->
             val wide = items.all { it.wide }
+            val kind = items.first().kind
+            val ids = items.filter { it.kind == kind }.joinToString("|") { it.id }
             val cards = items.joinToString("\n") { e ->
                 val cover = if (e.kind == "jellyfin") {
                     "/cover/" + esc(e.coverId) + (e.fallbackCoverId?.let { "?fb=" + esc(it) } ?: "")
                 } else ""
                 val img = if (cover.isNotEmpty()) "<img src=\"$cover\" alt=\"\" onerror=\"this.remove()\">" else ""
                 val bar = if (e.progress > 0.01f) "<div class=\"bar\"><span style=\"width:${(e.progress * 100).toInt()}%\"></span></div>" else ""
-                """<a class="card${if (wide) " wide" else ""}" href="#" data-kind="${e.kind}" data-id="${esc(e.id)}" tabindex="0">
-                  <div class="art"><span>${esc(e.title.take(1).uppercase())}</span>$img$bar</div>
-                  <div class="t">${esc(e.title)}</div><div class="s">${esc(e.subtitle)}</div></a>"""
+                """<div class="card${if (wide) " wide" else ""}">
+                  <a class="play" href="#" data-kind="${e.kind}" data-id="${esc(e.id)}" tabindex="0">
+                    <div class="art"><span>${esc(e.title.take(1).uppercase())}</span>$img$bar</div>
+                    <div class="t">${esc(e.title)}</div><div class="s">${esc(e.subtitle)}</div>
+                  </a>
+                  <button class="q" data-kind="${e.kind}" data-id="${esc(e.id)}" tabindex="0" aria-label="Add to queue">+ Queue</button>
+                </div>"""
             }
-            "<section><h2>${esc(group)}</h2><div class=\"row\">$cards</div></section>"
+            """<section><div class="sh"><h2>${esc(group)}</h2>
+              <button class="btn playall" data-kind="$kind" data-ids="${esc(ids)}" tabindex="0">▶  Play all</button></div>
+              <div class="row">$cards</div></section>"""
         }
         val empty = if (entries.isEmpty()) "<p class=\"hint\">Nothing downloaded yet. Download movies or episodes in Jellyfin offline on the phone, or open a local video once.</p>" else ""
         return """
@@ -187,54 +203,113 @@ object HomePage {
   @font-face { font-family: 'Sora'; src: url('/fonts/sora.ttf') format('truetype'); font-weight: 100 800; }
   html, body { margin: 0; min-height: 100%; background: #04121a; color: #eef8fb; font-family: 'Sora', system-ui, sans-serif; }
   body { background: radial-gradient(1100px 600px at 15% 0%, #0f4e5e 0%, transparent 70%), linear-gradient(160deg, #06202b 0%, #04121a 45%, #071a2e 100%) fixed; }
-  header { display: flex; align-items: center; gap: 20px; padding: 36px 56px 8px; }
-  h1 { margin: 0; font-size: 44px; font-weight: 600; flex: 1; }
-  .back { font-size: 20px; color: #eef8fb; text-decoration: none; padding: 14px 22px; border-radius: 18px;
-    background: rgba(170,225,255,.08); border: 1px solid rgba(170,225,255,.18); outline: none; }
-  .back:focus, .back:hover { border-color: rgba(127,231,218,.6); }
-  main { padding: 8px 56px 56px; }
-  h2 { font-size: 22px; font-weight: 600; color: rgba(214,236,244,.85); margin: 28px 0 14px; }
-  .row { display: flex; gap: 22px; overflow-x: auto; padding: 8px 4px 16px; scrollbar-width: none; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 22px; padding: 30px 56px 22px;
+    background: linear-gradient(180deg, rgba(4,18,26,.96) 70%, rgba(4,18,26,0)); }
+  h1 { margin: 0; font-size: 60px; font-weight: 600; flex: 1; letter-spacing: -1px; }
+  .btn, .back { font: inherit; font-size: 26px; font-weight: 600; color: #eef8fb; text-decoration: none; padding: 0 30px; height: 76px;
+    display: inline-flex; align-items: center; border-radius: 24px; cursor: pointer;
+    background: rgba(170,225,255,.10); border: 1px solid rgba(170,225,255,.22); outline: none; }
+  .btn:hover, .btn:focus, .back:hover, .back:focus { border-color: #7fe7da; background: rgba(127,231,218,.18); box-shadow: 0 0 0 3px rgba(127,231,218,.35); }
+  .btn.primary { background: #7fe7da; color: #04121a; border-color: #7fe7da; }
+  #queue { display: none; align-items: center; gap: 16px; }
+  #queue.on { display: flex; }
+  #qcount { font-size: 24px; color: rgba(214,236,244,.85); }
+  main { padding: 0 56px 64px; }
+  .sh { display: flex; align-items: center; gap: 24px; margin: 34px 0 16px; }
+  h2 { font-size: 36px; font-weight: 600; margin: 0; flex: 1; }
+  .row { display: flex; gap: 28px; overflow-x: auto; padding: 10px 6px 20px; scrollbar-width: none; }
   .row::-webkit-scrollbar { display: none; }
-  .card { flex: none; width: 190px; text-decoration: none; color: inherit; outline: none; border-radius: 22px; padding: 10px;
-    transition: transform .2s, background .2s; }
-  .card.wide { width: 300px; }
-  .card:hover, .card:focus { transform: translateY(-4px) scale(1.03); background: rgba(170,225,255,.10); box-shadow: 0 0 0 2px rgba(127,231,218,.6); }
-  .art { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 16px; overflow: hidden; display: flex; align-items: center;
+  .card { flex: none; width: 300px; display: flex; flex-direction: column; gap: 12px; }
+  .card.wide { width: 460px; }
+  .play { text-decoration: none; color: inherit; outline: none; border-radius: 26px; padding: 12px; transition: transform .2s, background .2s; }
+  .play:hover, .play:focus { transform: translateY(-6px) scale(1.03); background: rgba(170,225,255,.12); box-shadow: 0 0 0 3px #7fe7da; }
+  .art { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 20px; overflow: hidden; display: flex; align-items: center;
     justify-content: center; background: linear-gradient(180deg, rgba(170,225,255,.14), rgba(170,225,255,.05)); border: 1px solid rgba(170,225,255,.14); }
   .card.wide .art { aspect-ratio: 16 / 9; }
-  .art span { font-size: 54px; font-weight: 600; color: rgba(214,236,244,.5); }
+  .art span { font-size: 90px; font-weight: 600; color: rgba(214,236,244,.5); }
   .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .bar { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 6px; border-radius: 3px; background: rgba(0,0,0,.55); }
-  .bar span { display: block; height: 100%; border-radius: 3px; background: #7fe7da; }
-  .t { font-size: 18px; font-weight: 600; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .s { font-size: 14px; color: rgba(214,236,244,.66); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hint { font-size: 20px; color: rgba(214,236,244,.66); max-width: 760px; }
+  .bar { position: absolute; left: 14px; right: 14px; bottom: 14px; height: 10px; border-radius: 5px; background: rgba(0,0,0,.6); }
+  .bar span { display: block; height: 100%; border-radius: 5px; background: #7fe7da; }
+  .t { font-size: 26px; font-weight: 600; margin-top: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { font-size: 20px; color: rgba(214,236,244,.7); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q { font: inherit; font-size: 22px; font-weight: 600; height: 62px; margin: 0 12px; border-radius: 20px; cursor: pointer; color: #eef8fb;
+    background: rgba(170,225,255,.08); border: 1px solid rgba(170,225,255,.2); outline: none; }
+  .q:hover, .q:focus { border-color: #7fe7da; box-shadow: 0 0 0 3px rgba(127,231,218,.35); }
+  .q.in { background: rgba(127,231,218,.22); border-color: #7fe7da; color: #7fe7da; }
+  .hint { font-size: 28px; color: rgba(214,236,244,.7); max-width: 1000px; line-height: 1.5; }
 </style>
 </head><body>
-<header><a class="back" href="/home" tabindex="0">‹ Home</a><h1>Offline</h1></header>
+<header>
+  <a class="back" href="/home" tabindex="0">‹  Home</a>
+  <h1>Offline</h1>
+  <a class="back" href="/library" tabindex="0">Library &amp; downloads</a>
+  <div id="queue"><span id="qcount"></span>
+    <button class="btn primary" id="qplay" tabindex="0">▶  Play queue</button>
+    <button class="btn" id="qclear" tabindex="0">Clear</button>
+  </div>
+</header>
 <main>
 $sections
 $empty
 </main>
 <script>
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.card, .back'));
-  function play(el) {
-    try { if (window.ARB && ARB.playOffline) ARB.playOffline(el.getAttribute('data-kind'), el.getAttribute('data-id')); } catch (e) {}
+  function bridge() { return window.ARB || null; }
+  function queue() { try { return JSON.parse(bridge().queueJson()); } catch (e) { return []; } }
+  function refreshQueue() {
+    var q = queue();
+    var ids = {};
+    q.forEach(function (i) { ids[i.id] = true; });
+    document.getElementById('queue').classList.toggle('on', q.length > 0);
+    document.getElementById('qcount').textContent = q.length === 1 ? '1 in queue' : q.length + ' in queue';
+    document.querySelectorAll('.q').forEach(function (b) {
+      var inQ = !!ids[b.getAttribute('data-id')];
+      b.classList.toggle('in', inQ);
+      b.textContent = inQ ? '✓ Queued' : '+ Queue';
+    });
   }
-  document.querySelectorAll('.card').forEach(function (c) {
-    c.addEventListener('click', function (e) { e.preventDefault(); play(c); });
+  function op(name, kind, id) { try { bridge().queue(name, kind || '', id || ''); } catch (e) {} setTimeout(refreshQueue, 150); }
+  document.querySelectorAll('.play').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); try { bridge().playOffline(a.getAttribute('data-kind'), a.getAttribute('data-id')); } catch (x) {} });
   });
-  var first = document.querySelector('.card') || document.querySelector('.back');
+  document.querySelectorAll('.q').forEach(function (b) {
+    b.addEventListener('click', function () { op(b.classList.contains('in') ? 'remove' : 'add', b.getAttribute('data-kind'), b.getAttribute('data-id')); });
+  });
+  document.querySelectorAll('.playall').forEach(function (b) {
+    b.addEventListener('click', function () { op('playall', b.getAttribute('data-kind'), b.getAttribute('data-ids')); });
+  });
+  document.getElementById('qplay').addEventListener('click', function () { op('play'); });
+  document.getElementById('qclear').addEventListener('click', function () { op('clear'); });
+  refreshQueue();
+  document.addEventListener('visibilitychange', refreshQueue);
+  setInterval(refreshQueue, 3000);
+
+  // Arrow keys / D-pad: left/right within a row, up/down between rows.
+  function focusables() { return Array.prototype.slice.call(document.querySelectorAll('.back, #queue.on .btn, .playall, .play, .q')); }
+  var first = document.querySelector('.play') || document.querySelector('.back');
   if (first) first.focus();
   document.addEventListener('keydown', function (e) {
-    var i = cards.indexOf(document.activeElement);
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') i = Math.min(cards.length - 1, i + 1);
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') i = Math.max(0, i - 1);
-    else if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('card')) { e.preventDefault(); play(document.activeElement); return; }
-    else return;
+    var list = focusables();
+    var cur = document.activeElement;
+    var i = list.indexOf(cur);
+    var next = null;
+    if (e.key === 'ArrowRight') next = list[Math.min(list.length - 1, i + 1)];
+    else if (e.key === 'ArrowLeft') next = list[Math.max(0, i - 1)];
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      var r = cur ? cur.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 };
+      var cands = list.filter(function (el) {
+        var b = el.getBoundingClientRect();
+        return e.key === 'ArrowDown' ? b.top > r.bottom - 4 : b.bottom < r.top + 4;
+      });
+      cands.sort(function (a, b) {
+        var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        var da = Math.abs(ra.top - r.top) * 3 + Math.abs(ra.left - r.left);
+        var db = Math.abs(rb.top - r.top) * 3 + Math.abs(rb.left - r.left);
+        return da - db;
+      });
+      next = cands[0] || null;
+    } else return;
     e.preventDefault();
-    if (cards[i]) { cards[i].focus(); cards[i].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }
+    if (next) { next.focus(); next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }
   });
 </script>
 </body></html>
@@ -297,6 +372,12 @@ $empty
               <div class="name">Offline</div>
             </a>"""
         } else ""
+        val libraryTile = if (library != null && libraryAvailable()) {
+            """<a class="tile" href="/library" tabindex="0">
+              <div class="icon" style="background:#3d4fb0"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#eef8fb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"></rect><rect x="10" y="4" width="5" height="16" rx="1"></rect><path d="m17 5 4 1-3 14-4-1z"></path></svg></div>
+              <div class="name">Library</div>
+            </a>"""
+        } else ""
         val empty = if (services.isEmpty()) "<p class=\"hint\">No services yet – add one on the phone.</p>" else ""
         val agenda = agendaHtml()
         return """
@@ -334,9 +415,15 @@ $empty
   #date { font-size: 20px; color: rgba(214,236,244,.66); font-weight: 300; }
   #search { display: flex; align-items: center; gap: 14px; width: 620px; height: 64px; border-radius: 22px; padding: 0 24px; box-sizing: border-box; }
   #search svg { flex: none; }
-  #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 20px; }
+  #search { cursor: text; transition: border-color .2s, background .2s, box-shadow .2s, transform .2s; }
+  #search:hover { border-color: rgba(127,231,218,.55); background: linear-gradient(180deg, rgba(170,225,255,.16), rgba(170,225,255,.07)); transform: scale(1.015); }
+  #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 22px; caret-color: #7fe7da; }
   #q::placeholder { color: rgba(214,236,244,.5); }
-  #search:focus-within { border-color: rgba(127,231,218,.6); }
+  #search:focus-within { border-color: #7fe7da; box-shadow: 0 0 0 3px rgba(127,231,218,.35), 0 20px 50px rgba(0,0,0,.35); }
+  /* Thick blinking cursor while the field is active and empty (the native caret is thin on the glasses). */
+  #search .caret { width: 3px; height: 30px; border-radius: 2px; background: #7fe7da; display: none; animation: blink 1.1s steps(1) infinite; margin-left: -6px; }
+  #search:focus-within .caret.empty { display: block; }
+  @keyframes blink { 50% { opacity: 0; } }
   .grid { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; max-width: 900px; }
   .tile { width: 150px; height: 150px; box-sizing: border-box; border-radius: 28px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 14px; text-decoration: none; color: inherit; outline: none;
@@ -365,19 +452,29 @@ $empty
     flex-direction: column; gap: 14px; z-index: 10; background: linear-gradient(180deg, rgba(8,36,48,.92), rgba(6,24,36,.92)); }
   #month.open { display: flex; animation: fadein .35s ease; }
   .m-head { display: flex; align-items: center; gap: 16px; }
-  .m-title { flex: 1; font-size: 40px; font-weight: 600; }
+  .m-title { flex: 1; font-size: 46px; font-weight: 600; }
   .m-btn { min-width: 64px; height: 64px; border-radius: 18px; border: 1px solid rgba(170,225,255,.2); background: rgba(170,225,255,.08);
     color: #eef8fb; font: inherit; font-size: 26px; cursor: pointer; padding: 0 20px; }
   .m-btn:hover, .m-btn:focus { border-color: rgba(127,231,218,.6); outline: none; }
   .m-grid { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; min-height: 0; }
-  .m-dow { font-size: 18px; color: rgba(214,236,244,.75); text-transform: uppercase; letter-spacing: 2px; padding: 0 8px; align-self: end; }
+  .m-dow { font-size: 21px; color: rgba(214,236,244,.75); text-transform: uppercase; letter-spacing: 2px; padding: 0 8px; align-self: end; }
   .m-day { border-radius: 16px; background: rgba(170,225,255,.06); border: 1px solid rgba(170,225,255,.1); padding: 8px 10px; overflow: hidden;
     display: flex; flex-direction: column; gap: 4px; min-height: 0; }
   .m-day.other { opacity: .35; }
   .m-day.today { border-color: rgba(127,231,218,.7); background: rgba(127,231,218,.10); }
-  .m-num { font-size: 24px; font-weight: 600; }
-  .m-ev { font-size: 17px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; border-left: 4px solid; }
-  .m-more { font-size: 15px; color: rgba(214,236,244,.7); }
+  .m-day { cursor: pointer; transition: background .2s, border-color .2s, transform .2s; }
+  .m-day:hover, .m-day:focus { outline: none; border-color: #7fe7da; background: rgba(127,231,218,.14); transform: scale(1.03); }
+  .m-num { font-size: 30px; font-weight: 600; }
+  .m-ev { font-size: 21px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; border-left: 4px solid; }
+  .m-more { font-size: 18px; color: rgba(214,236,244,.75); }
+  #dayview { display: none; flex: 1; flex-direction: column; gap: 18px; overflow: auto; min-height: 0; }
+  #month.day #dayview { display: flex; }
+  #month.day .m-grid, #month.day #m-prev, #month.day #m-next { display: none; }
+  .d-ev { display: flex; gap: 22px; padding: 20px 24px; border-radius: 22px; background: rgba(170,225,255,.07); border: 1px solid rgba(170,225,255,.12); }
+  .d-bar { width: 8px; border-radius: 4px; flex: none; }
+  .d-time { font-size: 26px; color: rgba(214,236,244,.8); min-width: 220px; }
+  .d-title { font-size: 34px; font-weight: 600; line-height: 1.25; }
+  .d-empty { font-size: 30px; color: rgba(214,236,244,.7); }
   .ev-day { font-size: 13px; color: rgba(214,236,244,.66); text-transform: uppercase; letter-spacing: 2px; margin: 18px 0 10px; }
   .ev-day:first-child { margin-top: 0; }
   .ev { display: flex; gap: 14px; margin-bottom: 16px; }
@@ -393,11 +490,13 @@ $empty
     <div class="time"><div id="clock"></div><div id="date"></div></div>
     <form id="search" class="glass">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(214,236,244,.66)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <span class="caret empty" id="caret"></span>
       <input id="q" type="text" placeholder="Search or enter address" autocomplete="off">
     </form>
     <div class="grid">
 $tiles
 $offlineTile
+$libraryTile
     </div>
     $empty
   </div>
@@ -411,6 +510,7 @@ $offlineTile
     <button class="m-btn" id="m-close" aria-label="Close">Close</button>
   </div>
   <div class="m-grid" id="m-grid"></div>
+  <div id="dayview"></div>
 </section>
 <script>
   function tick() {
@@ -423,6 +523,10 @@ $offlineTile
     if (window.ARB) ARB.log('home: reduced motion=' + matchMedia('(prefers-reduced-motion: reduce)').matches +
       ', animations=' + document.getAnimations().length);
   } catch (e) {}
+  var qEl = document.getElementById('q');
+  var caretEl = document.getElementById('caret');
+  document.getElementById('search').addEventListener('click', function () { qEl.focus(); });
+  qEl.addEventListener('input', function () { caretEl.classList.toggle('empty', !qEl.value); });
   document.getElementById('search').addEventListener('submit', function (e) {
     e.preventDefault();
     var t = document.getElementById('q').value.trim();
@@ -456,7 +560,7 @@ $offlineTile
           var next = new Date(day); next.setDate(day.getDate() + 1);
           var evs = events.filter(function (e) { return e.b < next.getTime() && e.e > day.getTime(); });
           var cls = 'm-day' + (day.getMonth() !== first.getMonth() ? ' other' : '') + (day.getTime() === today.getTime() ? ' today' : '');
-          html += '<div class="' + cls + '"><div class="m-num">' + day.getDate() + '</div>';
+          html += '<div class="' + cls + '" tabindex="0" data-ts="' + day.getTime() + '"><div class="m-num">' + day.getDate() + '</div>';
           evs.slice(0, 2).forEach(function (e) {
             var time = e.a ? '' : new Date(e.b).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ';
             html += '<div class="m-ev" style="border-color:' + e.c + '">' + esc(time + e.t) + '</div>';
@@ -465,9 +569,36 @@ $offlineTile
           html += '</div>';
         }
         grid.innerHTML = html;
+        monthEvents = events;
+        grid.querySelectorAll('.m-day').forEach(function (cell) {
+          cell.addEventListener('click', function () { openDay(+cell.getAttribute('data-ts')); });
+          cell.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); openDay(+cell.getAttribute('data-ts')); } });
+        });
       });
   }
-  function openMonth() { shown = new Date(); shown.setDate(1); shown.setHours(0, 0, 0, 0); month.classList.add('open'); renderMonth(); document.getElementById('m-close').focus(); }
+  var monthEvents = [];
+  function openDay(ts) {
+    var day = new Date(ts), next = new Date(ts); next.setDate(day.getDate() + 1);
+    var evs = monthEvents.filter(function (e) { return e.b < next.getTime() && e.e > day.getTime(); });
+    document.getElementById('m-title').textContent = day.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    var html = evs.length ? '' : '<div class="d-empty">No events</div>';
+    evs.forEach(function (e) {
+      var time = e.a ? 'All day' : new Date(e.b).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' – ' +
+        new Date(e.e).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      html += '<div class="d-ev"><span class="d-bar" style="background:' + e.c + '"></span><div class="d-time">' + time +
+        '</div><div class="d-title">' + esc(e.t) + '</div></div>';
+    });
+    document.getElementById('dayview').innerHTML = html;
+    month.classList.add('day');
+    document.getElementById('m-close').textContent = '‹ Month';
+    document.getElementById('m-close').focus();
+  }
+  function closeDay() {
+    month.classList.remove('day');
+    document.getElementById('m-close').textContent = 'Close';
+    document.getElementById('m-title').textContent = shown.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  }
+  function openMonth() { month.classList.remove('day'); document.getElementById('m-close').textContent = 'Close'; shown = new Date(); shown.setDate(1); shown.setHours(0, 0, 0, 0); month.classList.add('open'); renderMonth(); document.getElementById('m-close').focus(); }
   function closeMonth() { month.classList.remove('open'); var a = document.getElementById('agenda'); if (a) a.focus(); }
   var agendaEl = document.getElementById('agenda');
   if (agendaEl) {
@@ -476,10 +607,13 @@ $offlineTile
   }
   document.getElementById('m-prev').addEventListener('click', function () { shown.setMonth(shown.getMonth() - 1); renderMonth(); });
   document.getElementById('m-next').addEventListener('click', function () { shown.setMonth(shown.getMonth() + 1); renderMonth(); });
-  document.getElementById('m-close').addEventListener('click', closeMonth);
+  document.getElementById('m-close').addEventListener('click', function () {
+    if (month.classList.contains('day')) closeDay(); else closeMonth();
+  });
   document.addEventListener('keydown', function (e) {
     if (!month.classList.contains('open')) return;
-    if (e.key === 'Escape') { e.preventDefault(); closeMonth(); }
+    if (e.key === 'Escape') { e.preventDefault(); if (month.classList.contains('day')) closeDay(); else closeMonth(); }
+    else if (month.classList.contains('day')) return;
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); shown.setMonth(shown.getMonth() - 1); renderMonth(); }
     else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); shown.setMonth(shown.getMonth() + 1); renderMonth(); }
   }, true);

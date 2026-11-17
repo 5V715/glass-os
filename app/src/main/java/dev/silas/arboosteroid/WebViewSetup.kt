@@ -30,9 +30,37 @@ class JsBridge(
     @Volatile
     var onPlayOffline: ((kind: String, id: String) -> Unit)? = null
 
+    /** Jellyfin actions from the glasses Library page (download, delete, …); origin checked by the activity. */
+    @Volatile
+    var onJellyfin: ((op: String, a: String, b: String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun jf(op: String, a: String, b: String) {
+        main.post { onJellyfin?.invoke(op, a, b) }
+    }
+
     @JavascriptInterface
     fun playOffline(kind: String, id: String) {
         main.post { onPlayOffline?.invoke(kind, id) }
+    }
+
+    /** Queue operations from the glasses Offline page; the activity checks the page origin. */
+    @Volatile
+    var onQueue: ((op: String, kind: String, id: String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun queue(op: String, kind: String, id: String) {
+        main.post { onQueue?.invoke(op, kind, id) }
+    }
+
+    /** Current queue as JSON for the Offline page: [{"kind","id","title"}]. */
+    @JavascriptInterface
+    fun queueJson(): String {
+        val array = org.json.JSONArray()
+        state.playQueue.toList().forEach {
+            array.put(org.json.JSONObject().put("kind", it.kind).put("id", it.id).put("title", it.title))
+        }
+        return array.toString()
     }
 
     @JavascriptInterface
@@ -153,6 +181,18 @@ object WebViewSetup {
                 "text/html", "utf-8",
                 ByteArrayInputStream(HomePage.html().toByteArray(Charsets.UTF_8)),
             )
+            path == "/library" -> HomePage.library?.let {
+                WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(it.html().toByteArray(Charsets.UTF_8)))
+            }
+            path.startsWith("/api/") -> HomePage.library?.let { lib ->
+                val json = lib.api(path.removePrefix("/api/")) { url.getQueryParameter(it) }
+                WebResourceResponse("application/json", "utf-8", ByteArrayInputStream(json.toByteArray(Charsets.UTF_8)))
+            }
+            path.startsWith("/jfimg/") -> {
+                val bytes = HomePage.library?.image(path.removePrefix("/jfimg/"), url.getQueryParameter("fb"))
+                if (bytes != null) WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bytes))
+                else WebResourceResponse("image/jpeg", null, 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
             path == "/offline" -> WebResourceResponse(
                 "text/html", "utf-8",
                 ByteArrayInputStream(HomePage.offlineHtml().toByteArray(Charsets.UTF_8)),

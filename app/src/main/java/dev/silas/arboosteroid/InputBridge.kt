@@ -159,6 +159,10 @@ class InputBridge(private val state: AppState) {
         cx = (cx + mx).coerceIn(0f, (wv.width - 1).coerceAtLeast(0).toFloat())
         cy = (cy + my).coerceIn(0f, (wv.height - 1).coerceAtLeast(0).toFloat())
         updateCursor()
+        if (state.videoTitle != null) {
+            videoControls?.invoke()?.poke()
+            return
+        }
 
         if (useScript()) {
             // Coalesce bursts (high polling-rate mice) into one JS call per looper pass.
@@ -184,8 +188,35 @@ class InputBridge(private val state: AppState) {
         js("window.__arb&&__arb.move($dx,$dy,$cx,$cy)")
     }
 
+    /** Set while a video plays on the glasses: clicks go to its controls instead of the page. */
+    var videoControls: (() -> VideoOverlay?)? = null
+    private var videoDownTime = 0L
+
+    private fun routeToVideo(down: Boolean): Boolean {
+        val overlay = videoControls?.invoke() ?: return false
+        if (state.videoTitle == null) return false
+        if (down && overlay.visibility != android.view.View.VISIBLE) {
+            overlay.poke() // first click only reveals the controls
+            videoDownTime = -1
+            return true
+        }
+        if (!down && videoDownTime == -1L) {
+            videoDownTime = 0
+            return true
+        }
+        overlay.poke()
+        val now = SystemClock.uptimeMillis()
+        if (down) videoDownTime = now
+        val ev = MotionEvent.obtain(videoDownTime, now, if (down) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP, cx, cy, 0)
+        ev.source = InputDevice.SOURCE_TOUCHSCREEN
+        overlay.dispatchTouchEvent(ev)
+        ev.recycle()
+        return true
+    }
+
     /** [domButton]: 0 = left, 1 = middle, 2 = right. */
     fun button(domButton: Int, down: Boolean) {
+        if (routeToVideo(down)) return
         val wv = webView ?: return
         if (flushScheduled) {
             main.removeCallbacks(flushRunnable)
