@@ -136,6 +136,9 @@ interface GlassesControls {
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
+    /** Shows the full-screen intro first unless the user opted out. */
+    fun requestPhoneDimmed(pocket: Boolean)
+    fun finishDimIntro(start: Boolean, dontShowAgain: Boolean)
 
     fun pickVideo()
     fun playRecent(recent: RecentVideo)
@@ -303,7 +306,13 @@ fun ControlScreen(state: AppState, bridge: InputBridge, controls: GlassesControl
     }
     Box(Modifier.fillMaxSize()) {
         TideBackground()
-        ScreenContent(state, bridge, controls)
+        val intro = state.dimIntro
+        if (intro != null) {
+            BackHandler { controls.finishDimIntro(start = false, dontShowAgain = false) }
+            DimIntroScreen(pocket = intro, controls = controls)
+        } else {
+            ScreenContent(state, bridge, controls)
+        }
     }
 }
 
@@ -1064,7 +1073,7 @@ private fun ScreenOffButton(controls: GlassesControls, enabled: Boolean) {
                 },
                 onClick = {
                     menu = false
-                    controls.setPhoneDimmed(true, pocket = false)
+                    controls.requestPhoneDimmed(pocket = false)
                 },
             )
             DropdownMenuItem(
@@ -1076,7 +1085,7 @@ private fun ScreenOffButton(controls: GlassesControls, enabled: Boolean) {
                 },
                 onClick = {
                     menu = false
-                    controls.setPhoneDimmed(true, pocket = true)
+                    controls.requestPhoneDimmed(pocket = true)
                 },
             )
             Text(
@@ -1085,6 +1094,131 @@ private fun ScreenOffButton(controls: GlassesControls, enabled: Boolean) {
                 color = Palette.Muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+/**
+ * Full-screen explanation before the phone goes dark. The "Got it" button fills up
+ * over 10 s; when full (or tapped) the selected mode starts.
+ */
+@Composable
+private fun DimIntroScreen(pocket: Boolean, controls: GlassesControls) {
+    var dontShowAgain by remember { mutableStateOf(false) }
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, androidx.compose.animation.core.tween(10_000, easing = androidx.compose.animation.core.LinearEasing))
+        controls.finishDimIntro(start = true, dontShowAgain = dontShowAgain)
+    }
+    val secondsLeft = kotlin.math.ceil((1f - progress.value) * 10f).toInt()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Spacer(Modifier.weight(1f))
+        Text(if (pocket) "Pocket mode" else "Screen off", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (pocket) {
+                "The phone screen goes black and ignores every touch, so it's safe in your pocket. " +
+                    "A mouse, keyboard or controller keeps controlling the glasses."
+            } else {
+                "The phone screen goes black at minimum brightness. The whole black screen stays a touchpad: " +
+                    "drag to move, tap to click, two fingers to scroll or right-click."
+            },
+            fontSize = 16.sp,
+            color = Palette.Muted,
+            lineHeight = 24.sp,
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .glass(22.dp)
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            VolumeKeysIllustration()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("To turn the screen back on", fontSize = 13.sp, color = Palette.Muted)
+                Text("Hold both volume buttons for 1 second", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
+                Text("You'll feel a short vibration.", fontSize = 13.sp, color = Palette.Muted)
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { dontShowAgain = !dontShowAgain }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Checkbox(checked = dontShowAgain, onCheckedChange = { dontShowAgain = it })
+            Text("Don't show this again", fontSize = 15.sp)
+        }
+
+        // Dismiss button: the 10 s countdown fills its background.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Palette.Surface2)
+                .border(1.dp, Palette.Outline, RoundedCornerShape(18.dp))
+                .clickable(onClickLabel = "Start now") { controls.finishDimIntro(start = true, dontShowAgain = dontShowAgain) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.value)
+                    .background(Color(0x667FE7DA)),
+            )
+            Text(
+                "Got it · starting in ${secondsLeft.coerceAtLeast(0)} s",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        TextButton(
+            onClick = { controls.finishDimIntro(start = false, dontShowAgain = dontShowAgain) },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) { Text("Cancel", color = Palette.Muted) }
+    }
+}
+
+/** Phone outline with the two volume buttons highlighted. */
+@Composable
+private fun VolumeKeysIllustration() {
+    Box(Modifier.size(width = 64.dp, height = 112.dp)) {
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .size(width = 52.dp, height = 104.dp)
+                .border(2.dp, Palette.Muted, RoundedCornerShape(12.dp)),
+        )
+        Column(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(2) {
+                Box(
+                    Modifier
+                        .size(width = 8.dp, height = 22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Palette.AccentText),
+                )
+            }
         }
     }
 }
@@ -1390,6 +1524,13 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                             state.preferredModeId == mode.id,
                         ) { controls.setDisplayMode(mode.id) }
                     }
+                }
+            }
+
+            Caption("Phone screen")
+            Group {
+                SwitchItem("Explain screen off & pocket mode", "Full-screen intro with countdown before the screen goes dark", !state.skipDimIntro) {
+                    state.skipDimIntro = !it
                 }
             }
 
