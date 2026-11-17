@@ -829,7 +829,7 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
             Banner(
                 icon = AppIcons.Exit,
                 title = "A game has the pointer",
-                detail = "Esc releases it (hold 1.5 s if the game locks the keyboard)",
+                detail = "Exit holds Esc for 2 s · or hold Esc on a keyboard",
                 button = "Exit game focus",
                 onClick = controls::escapeGame,
             )
