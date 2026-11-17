@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity(), GlassesControls {
         gamepad = GamepadBridge(state)
         jellyfin = JellyfinRepo(this) { state.log(it) }
         HomePage.offlineProvider = { offlineEntries() }
+        NotificationBus.listener = { n ->
+            if (state.glassNotifications) presentation?.notifications?.show(n, state.notificationText)
+        }
         HomePage.library = dev.silas.arboosteroid.jellyfin.GlassesLibrary(applicationContext, jellyfin)
         HomePage.libraryAvailable = { jellyfin.session != null }
         bridge.videoControls = { video.overlay }
@@ -277,6 +280,16 @@ class MainActivity : ComponentActivity(), GlassesControls {
             }
         }
         return true
+    }
+
+    override fun setGlassNotifications(enabled: Boolean) {
+        state.notificationAccess = NotificationBus.hasAccess(this)
+        if (enabled && !state.notificationAccess) {
+            // Notification access is a special permission granted in system settings.
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        state.glassNotifications = enabled
+        state.save(this)
     }
 
     override fun setShowCalendar(enabled: Boolean) {
@@ -604,6 +617,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
 
     override fun onResume() {
         super.onResume()
+        state.notificationAccess = NotificationBus.hasAccess(this)
         jellyfin.refreshDownloads()
         jellyfin.syncPending()
     }

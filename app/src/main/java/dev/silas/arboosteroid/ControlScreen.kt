@@ -135,6 +135,7 @@ interface GlassesControls {
     fun escapeGame()
     fun setDisplayMode(modeId: Int)
     fun setShowCalendar(enabled: Boolean)
+    fun setGlassNotifications(enabled: Boolean)
     fun setSearchEngine(name: String, custom: String)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
     /** Shows the full-screen intro first unless the user opted out. */
@@ -1524,6 +1525,25 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                             if (mode.active) "Active now" else null,
                             state.preferredModeId == mode.id,
                         ) { controls.setDisplayMode(mode.id) }
+                    }
+                }
+            }
+
+            Caption("Notifications")
+            Group {
+                SwitchItem(
+                    "Show notifications on the glasses",
+                    when {
+                        !state.glassNotifications -> "Off · incoming notifications appear as a card over anything on the glasses"
+                        state.notificationAccess -> "On · ongoing ones (music, downloads, navigation) are skipped"
+                        else -> "Needs notification access – tap to open the system setting"
+                    },
+                    state.glassNotifications,
+                ) { controls.setGlassNotifications(it) }
+                if (state.glassNotifications) {
+                    Divider()
+                    SwitchItem("Show message text", "Off: only app and sender/title are shown", state.notificationText) {
+                        state.notificationText = it
                     }
                 }
             }

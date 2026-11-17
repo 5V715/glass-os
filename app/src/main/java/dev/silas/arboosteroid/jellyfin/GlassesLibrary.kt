@@ -84,35 +84,35 @@ class GlassesLibrary(private val context: Context, private val repo: JellyfinRep
   body { background: radial-gradient(1100px 600px at 15% 0%, #0f4e5e 0%, transparent 70%), linear-gradient(160deg, #06202b 0%, #04121a 45%, #071a2e 100%) fixed; }
   header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 22px; padding: 30px 56px 22px;
     background: linear-gradient(180deg, rgba(4,18,26,.96) 70%, rgba(4,18,26,0)); }
-  h1 { margin: 0; font-size: 56px; font-weight: 600; flex: 1; letter-spacing: -1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .btn { font: inherit; font-size: 26px; font-weight: 600; color: #eef8fb; text-decoration: none; padding: 0 30px; height: 76px;
+  h1 { margin: 0; font-size: 66px; font-weight: 600; flex: 1; letter-spacing: -1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { font: inherit; font-size: 32px; font-weight: 600; color: #eef8fb; text-decoration: none; padding: 0 36px; height: 92px;
     display: inline-flex; align-items: center; gap: 10px; border-radius: 24px; cursor: pointer; white-space: nowrap;
     background: rgba(170,225,255,.10); border: 1px solid rgba(170,225,255,.22); outline: none; }
   .btn:hover, .btn:focus { border-color: #7fe7da; background: rgba(127,231,218,.18); box-shadow: 0 0 0 3px rgba(127,231,218,.35); }
   .btn.on, .btn.primary { background: #7fe7da; color: #04121a; border-color: #7fe7da; }
-  .btn.small { height: 62px; font-size: 22px; padding: 0 22px; }
+  .btn.small { height: 80px; font-size: 28px; padding: 0 30px; }
   main { padding: 0 56px 64px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 36px; }
   .tile { text-decoration: none; color: inherit; outline: none; border-radius: 26px; padding: 12px; cursor: pointer;
     transition: transform .2s, background .2s; display: flex; flex-direction: column; gap: 10px; }
   .tile:hover, .tile:focus { transform: translateY(-6px) scale(1.03); background: rgba(170,225,255,.12); box-shadow: 0 0 0 3px #7fe7da; }
   .art { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(180deg, rgba(170,225,255,.14), rgba(170,225,255,.05)); border: 1px solid rgba(170,225,255,.14); }
   .art.wide { aspect-ratio: 16 / 9; }
-  .art span { font-size: 80px; font-weight: 600; color: rgba(214,236,244,.5); }
+  .art span { font-size: 110px; font-weight: 600; color: rgba(214,236,244,.5); }
   .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .badge { position: absolute; right: 12px; bottom: 12px; font-size: 20px; font-weight: 600; padding: 6px 14px; border-radius: 14px; background: rgba(0,0,0,.7); }
+  .badge { position: absolute; right: 14px; bottom: 14px; font-size: 26px; font-weight: 600; padding: 8px 18px; border-radius: 16px; background: rgba(0,0,0,.7); }
   .badge.ok { color: #7fe7da; }
-  .t { font-size: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .s { font-size: 19px; color: rgba(214,236,244,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bar { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 8px 0 26px; }
-  .row { display: flex; align-items: center; gap: 24px; padding: 18px 22px; border-radius: 24px; margin-bottom: 16px;
+  .t { font-size: 32px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { font-size: 24px; color: rgba(214,236,244,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin: 10px 0 32px; }
+  .row { display: flex; align-items: center; gap: 30px; padding: 22px 26px; border-radius: 28px; margin-bottom: 20px;
     background: rgba(170,225,255,.07); border: 1px solid rgba(170,225,255,.12); }
-  .row .thumb { width: 220px; flex: none; }
+  .row .thumb { width: 320px; flex: none; }
   .row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .prog { height: 12px; border-radius: 6px; background: rgba(170,225,255,.15); overflow: hidden; }
+  .prog { height: 16px; border-radius: 8px; background: rgba(170,225,255,.15); overflow: hidden; }
   .prog span { display: block; height: 100%; background: #7fe7da; }
-  .msg { font-size: 30px; color: rgba(214,236,244,.75); padding: 30px 0; line-height: 1.5; }
+  .msg { font-size: 38px; color: rgba(214,236,244,.75); padding: 30px 0; line-height: 1.5; }
 </style>
 </head><body>
 <header>
@@ -245,7 +245,7 @@ class GlassesLibrary(private val context: Context, private val repo: JellyfinRep
           i.status === 'FAILED' ? '<button class="btn small" data-op="retry" data-id="' + esc(i.id) + '" tabindex="0">Retry</button>' +
             '<button class="btn small" data-op="delete" data-id="' + esc(i.id) + '" tabindex="0">Delete</button>' :
           '<button class="btn small" data-op="delete" data-id="' + esc(i.id) + '" tabindex="0">Delete</button>';
-        return '<div class="row"><div class="art ' + (i.wide ? 'wide ' : '') + 'thumb" style="width:' + (i.wide ? 220 : 120) + 'px">' + img(i.id, i.seriesId) + '</div>' +
+        return '<div class="row"><div class="art ' + (i.wide ? 'wide ' : '') + 'thumb" style="width:' + (i.wide ? 320 : 170) + 'px">' + img(i.id, i.seriesId) + '</div>' +
           '<div class="info"><div class="t">' + esc(i.title) + '</div><div class="s">' + esc(status) + '</div>' +
           (i.status === 'DOWNLOADING' ? '<div class="prog"><span style="width:' + i.percent + '%"></span></div>' : '') + '</div>' + actions + '</div>';
       }).join('');

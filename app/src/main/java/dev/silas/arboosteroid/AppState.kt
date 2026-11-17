@@ -78,6 +78,10 @@ class AppState {
     /** Remembered as WxH@Hz because mode ids change between connections. */
     var preferredModeKey by mutableStateOf("")
     var showCalendar by mutableStateOf(false)
+    /** Opt-in: show phone notifications on the glasses (needs notification access). */
+    var glassNotifications by mutableStateOf(false)
+    var notificationText by mutableStateOf(true)
+    var notificationAccess by mutableStateOf(false)
     /** Search engine name from ServiceStore.searchEngines, or "Custom". */
     var searchEngine by mutableStateOf("DuckDuckGo")
     var customSearch by mutableStateOf("")
@@ -129,6 +133,8 @@ class AppState {
         forceTouchInput = p.getBoolean("forceTouchInput", false)
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
+        glassNotifications = p.getBoolean("glassNotifications", false)
+        notificationText = p.getBoolean("notificationText", true)
         searchEngine = p.getString("searchEngine", "DuckDuckGo") ?: "DuckDuckGo"
         customSearch = p.getString("customSearch", "") ?: ""
         magnifierFollow = p.getBoolean("magnifierFollow", true)
@@ -146,6 +152,8 @@ class AppState {
             .putBoolean("forceTouchInput", forceTouchInput)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
+            .putBoolean("glassNotifications", glassNotifications)
+            .putBoolean("notificationText", notificationText)
             .putString("searchEngine", searchEngine)
             .putString("customSearch", customSearch)
             .putBoolean("magnifierFollow", magnifierFollow)
