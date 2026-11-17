@@ -1,5 +1,7 @@
 package dev.silas.arboosteroid
 
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -268,6 +270,10 @@ private object AppIcons {
         "mouse",
         "M13,1.07V9h7c0,-4.08 -3.05,-7.44 -7,-7.93zM4,15c0,4.42 3.58,8 8,8s8,-3.58 8,-8v-4H4v4zM11,1.07C7.05,1.56 4,4.92 4,9h7V1.07z",
     )
+    val ZoomIn = icon(
+        "ZoomIn",
+        "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14zM12,10h-2v2L9,12v-2L7,10L7,9h2L9,7h1v2h2v1z",
+    )
     val Keyboard = icon(
         "keyboard",
         "M20,5L4,5c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2L22,7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2L11,8zM11,11h2v2h-2v-2zM8,8h2v2L8,10L8,8zM8,11h2v2L8,13v-2zM7,13L5,13v-2h2v2zM7,10L5,10L5,8h2v2zM16,17L8,17v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2L14,8h2v2zM19,13h-2v-2h2v2zM19,10h-2L17,8h2v2z",
@@ -365,7 +371,8 @@ private fun ScreenContent(state: AppState, bridge: InputBridge, controls: Glasse
                 else -> HomeTab(state, controls)
             }
         }
-        if (!imeVisible) BottomNav(state)
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (!imeVisible && !(landscape && state.screen == Screen.CONTROL)) BottomNav(state)
     }
 }
 
@@ -808,70 +815,37 @@ private fun OnGlassesCard(state: AppState, controls: GlassesControls, connected:
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesControls) {
-    val connected = state.displayInfo != null
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    if (landscape) ControlLandscape(state, bridge, controls) else ControlPortrait(state, bridge, controls)
+}
+
+private fun pageLabel(state: AppState): String {
     val page = state.glassesUrl?.let { if (HomePage.isHome(it)) "Home" else Uri.parse(it).host } ?: "Not connected"
-    val subtitle = buildString {
+    return buildString {
         append(page)
         if (state.pointerLocked) append(" · pointer locked")
         if (state.gamepadActive) append(" · controller")
     }
+}
+
+/** Portrait "Thumbs": touchpad on top, big click buttons, keys under the left thumb, D-pad under the right. */
+@Composable
+private fun ControlPortrait(state: AppState, bridge: InputBridge, controls: GlassesControls) {
+    val connected = state.displayInfo != null
     Column(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Header("Control", subtitle, online = connected) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Header("Control", pageLabel(state), online = connected) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                MagnifierChip(state, bridge)
                 ScreenOffButton(controls, enabled = connected)
                 SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
             }
         }
-
-        if (state.pointerLocked) {
-            Banner(
-                icon = AppIcons.Exit,
-                title = "A game has the pointer",
-                detail = "Exit holds Esc for 2 s · or hold Esc on a keyboard",
-                button = "Exit game focus",
-                onClick = controls::escapeGame,
-            )
-        }
-        if (state.physicalMouse) {
-            Banner(
-                icon = AppIcons.Mouse,
-                title = state.physicalDevicesSummary,
-                detail = if (state.captureActive) "Captured · Right Ctrl releases" else "Capture to control the glasses",
-                button = if (state.captureActive) "Release" else "Capture",
-                enabled = connected,
-                onClick = { if (state.captureActive) controls.stopCapture() else controls.startCapture() },
-            )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Magnifier", fontSize = 14.sp, color = Palette.Muted)
-            Box(Modifier.weight(1f)) {
-                val levels = listOf(1f, 1.5f, 2f, 3f)
-                Segmented(
-                    options = listOf("Off", "1.5×", "2×", "3×"),
-                    selected = levels.indexOf(state.magnification).coerceAtLeast(0),
-                ) {
-                    state.magnification = levels[it]
-                    bridge.applyMagnifier()
-                }
-            }
-        }
-        if (state.magnification > 1f) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Style", fontSize = 14.sp, color = Palette.Muted)
-                Box(Modifier.weight(1f)) {
-                    Segmented(listOf("Follow cursor", "Page zoom"), if (state.magnifierFollow) 0 else 1) {
-                        state.magnifierFollow = it == 0
-                        bridge.applyMagnifier()
-                    }
-                }
-            }
-        }
+        ControlBanners(state, controls, connected)
 
         if (state.showTouchpad) {
             Touchpad(
@@ -882,45 +856,245 @@ private fun ControlTab(state: AppState, bridge: InputBridge, controls: GlassesCo
                     .heightIn(min = 140.dp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HoldButton("Left click", Modifier.weight(1f)) { down -> bridge.button(0, down) }
-                HoldButton("Right click", Modifier.weight(1f)) { down -> bridge.button(2, down) }
+                HoldButton("Left click", Modifier.weight(1f).height(58.dp)) { down -> bridge.button(0, down) }
+                HoldButton("Right click", Modifier.weight(1f).height(58.dp)) { down -> bridge.button(2, down) }
             }
         } else {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "Mouse and keyboard connected.\nThe touchpad can be turned on in Settings.",
-                    color = Palette.Muted,
-                    textAlign = TextAlign.Center,
-                    fontSize = 13.sp,
-                )
-            }
+            PhysicalMouseHint(Modifier.fillMaxWidth().weight(1f))
         }
 
         if (state.showSoftKeyboard) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SquareIconButton(AppIcons.Keyboard, "Open keyboard", enabled = connected, container = Palette.Accent) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PadKey("Esc", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_ESCAPE) }
+                        PadKey("Tab", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_TAB) }
+                        PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.weight(1f), accent = true) {
+                            controls.toggleSoftKeyboard()
+                        }
+                        PadKey("Enter", connected, Modifier.weight(2f)) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
+                    }
+                }
+                DPad(bridge, connected, 46.dp)
+            }
+        }
+    }
+}
+
+/** Landscape "Grip": held like a controller — keys and D-pad left, touchpad centre, clicks right. */
+@Composable
+private fun ControlLandscape(state: AppState, bridge: InputBridge, controls: GlassesControls) {
+    val connected = state.displayInfo != null
+    BackHandler { state.screen = Screen.HOME }
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.showSoftKeyboard) {
+            Column(
+                Modifier
+                    .width(176.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
+                    Box(Modifier.weight(1f)) { MagnifierChip(state, bridge, Modifier.fillMaxWidth()) }
+                    ScreenOffButton(controls, enabled = connected)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PadKey("Esc", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_ESCAPE) }
+                    PadKey("Tab", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_TAB) }
+                    PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
+                }
+                PadKey("Enter", connected, Modifier.fillMaxWidth()) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DPad(bridge, connected, 50.dp) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
+                ScreenOffButton(controls, enabled = connected)
+                MagnifierChip(state, bridge)
+            }
+        }
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ControlBanners(state, controls, connected)
+            if (state.showTouchpad) {
+                Touchpad(bridge, Modifier.fillMaxWidth().weight(1f), status = pageLabel(state), online = connected)
+            } else {
+                PhysicalMouseHint(Modifier.fillMaxWidth().weight(1f))
+            }
+        }
+
+        Column(
+            Modifier
+                .width(150.dp)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (state.showSoftKeyboard) {
+                PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.fillMaxWidth(), accent = true, label = "Type") {
                     controls.toggleSoftKeyboard()
                 }
-                listOf(
-                    "Esc" to KeyEvent.KEYCODE_ESCAPE,
-                    "Tab" to KeyEvent.KEYCODE_TAB,
-                    "Enter" to KeyEvent.KEYCODE_ENTER,
-                    "⌫" to KeyEvent.KEYCODE_DEL,
-                ).forEach { (label, code) -> KeyButton(label, connected) { bridge.pressKey(code) } }
-                listOf(
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft to KeyEvent.KEYCODE_DPAD_LEFT,
-                    Icons.Filled.KeyboardArrowUp to KeyEvent.KEYCODE_DPAD_UP,
-                    Icons.Filled.KeyboardArrowDown to KeyEvent.KEYCODE_DPAD_DOWN,
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight to KeyEvent.KEYCODE_DPAD_RIGHT,
-                ).forEach { (icon, code) ->
-                    SquareIconButton(icon, "Arrow key", enabled = connected) { bridge.pressKey(code) }
-                }
+            } else {
+                SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
             }
+            if (state.showTouchpad) {
+                HoldButton("Left", Modifier.fillMaxWidth().weight(1.4f), radius = 20.dp) { down -> bridge.button(0, down) }
+                HoldButton("Right", Modifier.fillMaxWidth().weight(1f), radius = 20.dp) { down -> bridge.button(2, down) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlBanners(state: AppState, controls: GlassesControls, connected: Boolean) {
+    if (state.pointerLocked) {
+        Banner(
+            icon = AppIcons.Exit,
+            title = "A game has the pointer",
+            detail = "Exit holds Esc for 2 s · or hold Esc on a keyboard",
+            button = "Exit game focus",
+            onClick = controls::escapeGame,
+        )
+    }
+    if (state.physicalMouse) {
+        Banner(
+            icon = AppIcons.Mouse,
+            title = state.physicalDevicesSummary,
+            detail = if (state.captureActive) "Captured · Right Ctrl releases" else "Capture to control the glasses",
+            button = if (state.captureActive) "Release" else "Capture",
+            enabled = connected,
+            onClick = { if (state.captureActive) controls.stopCapture() else controls.startCapture() },
+        )
+    }
+}
+
+@Composable
+private fun PhysicalMouseHint(modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Text(
+            "Mouse and keyboard connected.\nThe touchpad can be turned on in Settings.",
+            color = Palette.Muted,
+            textAlign = TextAlign.Center,
+            fontSize = 13.sp,
+        )
+    }
+}
+
+/** Magnifier level as a chip; tap for levels and style. */
+@Composable
+private fun MagnifierChip(state: AppState, bridge: InputBridge, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    val levels = listOf(1f, 1.5f, 2f, 3f)
+    val names = listOf("Off", "1.5×", "2×", "3×")
+    val current = names[levels.indexOf(state.magnification).coerceAtLeast(0)]
+    Box {
+        Row(
+            modifier
+                .height(44.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (state.magnification > 1f) Palette.Accent else Palette.Surface2)
+                .clickable(onClickLabel = "Magnifier") { menu = true }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(AppIcons.ZoomIn, contentDescription = null, tint = Palette.Text, modifier = Modifier.size(18.dp))
+            Text(current, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            Text("Magnifier", fontSize = 12.sp, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            levels.forEachIndexed { i, level ->
+                DropdownMenuItem(
+                    text = { Text(names[i], fontWeight = if (level == state.magnification) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = {
+                        state.magnification = level
+                        bridge.applyMagnifier()
+                        menu = false
+                    },
+                )
+            }
+            Text("Style", fontSize = 12.sp, color = Palette.Muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            listOf("Follow cursor" to true, "Page zoom" to false).forEach { (label, follow) ->
+                DropdownMenuItem(
+                    text = { Text(label, fontWeight = if (state.magnifierFollow == follow) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = {
+                        state.magnifierFollow = follow
+                        bridge.applyMagnifier()
+                        menu = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PadKey(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.Surface2)
+            .border(1.dp, Palette.Outline, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) Palette.Text else Palette.Outline)
+    }
+}
+
+@Composable
+private fun PadIconKey(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    modifier: Modifier,
+    accent: Boolean = false,
+    label: String? = null,
+    onClick: () -> Unit,
+) {
+    val tint = if (!enabled) Palette.Outline else if (accent) Palette.AccentText else Palette.Text
+    Row(
+        modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (accent) Palette.Accent else Palette.Surface2)
+            .border(1.dp, if (accent) Color(0x597FE7DA) else Palette.Outline, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = if (label == null) description else null, tint = tint, modifier = Modifier.size(20.dp))
+        if (label != null) Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tint)
+    }
+}
+
+/** Inverted-T arrow keys. */
+@Composable
+private fun DPad(bridge: InputBridge, enabled: Boolean, size: androidx.compose.ui.unit.Dp) {
+    @Composable
+    fun Arrow(icon: ImageVector, code: Int) =
+        PadIconKey(icon, "Arrow key", enabled, Modifier.size(size)) { bridge.pressKey(code) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Arrow(Icons.Filled.KeyboardArrowUp, KeyEvent.KEYCODE_DPAD_UP)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, KeyEvent.KEYCODE_DPAD_LEFT)
+            Arrow(Icons.Filled.KeyboardArrowDown, KeyEvent.KEYCODE_DPAD_DOWN)
+            Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, KeyEvent.KEYCODE_DPAD_RIGHT)
         }
     }
 }
@@ -977,21 +1151,24 @@ private fun KeyButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 
 /** Button that reports press and release, so click-and-hold (drag) works. */
 @Composable
-private fun HoldButton(label: String, modifier: Modifier, onChange: (Boolean) -> Unit) {
+private fun HoldButton(label: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp = 18.dp, onChange: (Boolean) -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
     Box(
         modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.Surface2)
+            .clip(RoundedCornerShape(radius))
+            .background(if (pressed) Palette.Accent else Palette.Surface2)
+            .border(1.dp, Palette.Outline, RoundedCornerShape(radius))
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
+                    pressed = true
                     onChange(true)
                     tryAwaitRelease()
                     onChange(false)
+                    pressed = false
                 })
             },
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 /**
@@ -999,26 +1176,45 @@ private fun HoldButton(label: String, modifier: Modifier, onChange: (Boolean) ->
  * Two-finger drag: scroll. Strip on the right: scroll.
  */
 @Composable
-private fun Touchpad(bridge: InputBridge, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Touchpad(bridge: InputBridge, modifier: Modifier, status: String? = null, online: Boolean = false) {
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(Palette.Surface)
+            .border(1.dp, Palette.Outline, shape),
+    ) {
         Box(
             Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Palette.Surface)
-                .border(1.dp, Palette.Surface2, RoundedCornerShape(22.dp))
+                .fillMaxSize()
                 .touchpadGestures(bridge),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 "Drag to move · tap to click\nTwo fingers: tap = right click, drag = scroll",
                 color = Palette.Muted,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(end = 48.dp),
             )
         }
-        ScrollStrip(bridge)
+        if (status != null) {
+            Row(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 12.dp, end = 64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (online) Palette.Green else Palette.Outline))
+                Text(status, fontSize = 12.sp, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(10.dp),
+        ) { ScrollStrip(bridge) }
     }
 }
 
@@ -1269,32 +1465,37 @@ private fun DimScreen(bridge: InputBridge, pocket: Boolean) {
 
 @Composable
 private fun ScrollStrip(bridge: InputBridge) {
+    Box(
+        Modifier
+            .width(42.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(21.dp))
+            .background(Palette.Surface)
+            .border(1.dp, Palette.Highlight, RoundedCornerShape(21.dp))
+            .pointerInput(bridge) {
+                detectVerticalDragGestures { change, dy ->
+                    change.consume()
+                    bridge.scroll(-dy / 30f, 0f)
+                }
+            },
+    ) {
+        Icon(
+            Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = Palette.Muted,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(18.dp),
+        )
         Box(
             Modifier
-                .width(52.dp)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF1D2129))
-                .pointerInput(bridge) {
-                    detectVerticalDragGestures { change, dy ->
-                        change.consume()
-                        bridge.scroll(-dy / 30f, 0f)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = Palette.Muted)
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .height(60.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Palette.Outline),
-                )
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Palette.Muted)
-            }
-        }
+                .align(Alignment.Center)
+                .width(3.dp)
+                .fillMaxHeight(0.6f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Palette.Outline),
+        )
+        Icon(
+            Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Palette.Muted,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).size(18.dp),
+        )
+    }
 }
 
 // -------------------------------------------------------------- media tab
