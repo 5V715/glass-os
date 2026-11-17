@@ -55,6 +55,8 @@ class AppState {
     var touchSensitivity by mutableFloatStateOf(1.5f)
     var mouseMode by mutableStateOf(MouseMode.AUTO)
     var pointerLocked by mutableStateOf(false)
+    /** The page has (fake) element fullscreen active. */
+    var pageFullscreen by mutableStateOf(false)
     var captureActive by mutableStateOf(false)
     var fakePointerLock by mutableStateOf(true)
     var desktopUserAgent by mutableStateOf(true)
