@@ -17,10 +17,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build debug APKs
+        run: ./gradlew assembleStandardDebug assembleNotifyDebug --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
           name: ar-boosteroid-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/standard/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-os-with-notifications-apk
+          path: app/build/outputs/apk/notify/debug/*.apk

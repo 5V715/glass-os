@@ -1529,8 +1529,8 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                 }
             }
 
-            Caption("Notifications")
-            Group {
+            if (BuildConfig.NOTIFICATIONS) Caption("Notifications")
+            if (BuildConfig.NOTIFICATIONS) Group {
                 SwitchItem(
                     "Show notifications on the glasses",
                     when {

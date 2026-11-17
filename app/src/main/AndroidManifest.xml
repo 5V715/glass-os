@@ -29,14 +29,5 @@
             </intent-filter>
         </activity>
         <!-- Opt-in: shows phone notifications on the glasses once notification access is granted. -->
-        <service
-            android:name=".GlassNotificationService"
-            android:exported="true"
-            android:label="Glass OS – notifications on the glasses"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>

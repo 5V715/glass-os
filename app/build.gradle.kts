@@ -27,6 +27,21 @@ android {
         }
     }
 
+    // "standard" has no notification-listener service, so Play Protect's
+    // fraud protection does not block sideloading it. "notify" adds the
+    // glasses notification overlay (needs adb install or Play Protect off).
+    flavorDimensions += "features"
+    productFlavors {
+        create("standard") {
+            dimension = "features"
+            buildConfigField("boolean", "NOTIFICATIONS", "false")
+        }
+        create("notify") {
+            dimension = "features"
+            buildConfigField("boolean", "NOTIFICATIONS", "true")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -43,6 +58,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
