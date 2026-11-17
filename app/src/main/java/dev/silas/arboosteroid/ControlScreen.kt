@@ -1527,6 +1527,13 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                 }
             }
 
+            Caption("Phone screen")
+            Group {
+                SwitchItem("Explain screen off & pocket mode", "Full-screen intro with countdown before the screen goes dark", !state.skipDimIntro) {
+                    state.skipDimIntro = !it
+                }
+            }
+
             Caption("Home screen")
             Group {
                 SwitchItem("Show calendar", "Upcoming events from this phone's calendars", state.showCalendar) {
