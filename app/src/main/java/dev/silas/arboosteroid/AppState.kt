@@ -82,6 +82,8 @@ class AppState {
     var magnifierSharp by mutableStateOf(true)
     /** Phone screen blacked out at minimum brightness; the whole screen acts as touchpad. */
     var phoneDimmed by mutableStateOf(false)
+    /** Pocket mode: phone screen off and all touch input ignored. */
+    var pocketMode by mutableStateOf(false)
 
     // Local video playback
     var videoTitle by mutableStateOf<String?>(null)
