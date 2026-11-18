@@ -422,10 +422,12 @@ $empty
   #q { flex: 1; background: none; border: none; outline: none; color: #eef8fb; font: inherit; font-size: 18px; caret-color: #7fe7da; }
   #q::placeholder { color: rgba(214,236,244,.5); }
   #search:focus-within { border-color: #7fe7da; box-shadow: 0 0 0 3px rgba(127,231,218,.35), 0 20px 50px rgba(0,0,0,.35); }
-  /* Thick blinking cursor while the field is active and empty (the native caret is thin on the glasses). */
-  #search .caret { width: 3px; height: 24px; border-radius: 2px; background: #7fe7da; display: none; animation: blink 1.1s steps(1) infinite; margin-left: -6px; }
-  #search:focus-within .caret.empty { display: block; }
-  @keyframes blink { 50% { opacity: 0; } }
+  /* Native caret only (the 2x zoom makes it thick enough on the glasses). */
+  #mic { flex: none; width: 40px; height: 40px; border-radius: 12px; border: none; display: flex; align-items: center; justify-content: center;
+    background: rgba(127,231,218,.14); color: #7fe7da; cursor: pointer; transition: background .2s, transform .2s; }
+  #mic:hover { background: rgba(127,231,218,.3); transform: scale(1.08); }
+  #mic.on { background: #7fe7da; color: #04121a; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(127,231,218,.25); } }
   .grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 500px; }
   .tile { width: 112px; height: 112px; box-sizing: border-box; border-radius: 22px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 10px; text-decoration: none; color: inherit; outline: none;
@@ -492,8 +494,8 @@ $empty
     <div class="time"><div id="clock"></div><div id="date"></div></div>
     <form id="search" class="glass">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(214,236,244,.66)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-      <span class="caret empty" id="caret"></span>
       <input id="q" type="text" placeholder="Search or enter address" autocomplete="off">
+      <button type="button" id="mic" aria-label="Voice search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
     </form>
     <div class="grid">
 $tiles
@@ -539,18 +541,30 @@ $libraryTile
       ', animations=' + document.getAnimations().length);
   } catch (e) {}
   var qEl = document.getElementById('q');
-  var caretEl = document.getElementById('caret');
-  document.getElementById('search').addEventListener('click', function () { qEl.focus(); });
-  qEl.addEventListener('input', function () { caretEl.classList.toggle('empty', !qEl.value); });
-  document.getElementById('search').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var t = document.getElementById('q').value.trim();
+  var micEl = document.getElementById('mic');
+  document.getElementById('search').addEventListener('click', function (e) { if (!micEl.contains(e.target)) qEl.focus(); });
+  // Voice input: the phone listens; partial text appears here, the final text is submitted.
+  micEl.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (window.ARB && ARB.voice) { micEl.classList.add('on'); ARB.voice('search'); }
+  });
+  window.__arbVoice = function (text, final) {
+    if (text != null) qEl.value = text;
+    if (final !== undefined) micEl.classList.remove('on');
+    if (final && text) go(text);
+  };
+  function go(raw) {
+    var t = raw.trim();
     if (!t) return;
     var url;
     if (/^https?:\/\//.test(t)) url = t;
     else if (t.indexOf(' ') < 0 && (t.indexOf('.') >= 0 || t.indexOf(':') >= 0 || t.indexOf('localhost') === 0)) url = 'https://' + t;
     else url = '__SEARCH__'.replace('%s', encodeURIComponent(t));
     location.href = url;
+  }
+  document.getElementById('search').addEventListener('submit', function (e) {
+    e.preventDefault();
+    go(qEl.value);
   });
   // ---- Month view (opened by clicking the agenda)
   var month = document.getElementById('month');
