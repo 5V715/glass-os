@@ -71,6 +71,16 @@ class AppState {
     var forceTouchInput by mutableStateOf(false)
     /** Landscape control panel: touchpad on the left half instead of the right. */
     var touchpadLeft by mutableStateOf(false)
+    /** Comma-separated BCP-47 tags for voice input; empty = the phone's languages + German + English. */
+    var voiceLanguages by mutableStateOf("")
+
+    fun voiceLanguageList(): List<String> {
+        val chosen = voiceLanguages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (chosen.isNotEmpty()) return chosen
+        val phone = android.os.LocaleList.getDefault().let { l -> (0 until l.size()).map { l[it].toLanguageTag() } }
+        return (phone + listOf("de-DE", "en-US")).distinctBy { it.substringBefore('-').lowercase() }
+    }
+
     /** The phone is listening for voice input. */
     var voiceListening by mutableStateOf(false)
     var screen by mutableStateOf(Screen.HOME)
@@ -138,6 +148,7 @@ class AppState {
         desktopUserAgent = p.getBoolean("desktopUserAgent", true)
         forceTouchInput = p.getBoolean("forceTouchInput", false)
         touchpadLeft = p.getBoolean("touchpadLeft", false)
+        voiceLanguages = p.getString("voiceLanguages", "") ?: ""
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
         glassNotifications = p.getBoolean("glassNotifications", false)
@@ -159,6 +170,7 @@ class AppState {
             .putBoolean("desktopUserAgent", desktopUserAgent)
             .putBoolean("forceTouchInput", forceTouchInput)
             .putBoolean("touchpadLeft", touchpadLeft)
+            .putString("voiceLanguages", voiceLanguages)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
             .putBoolean("glassNotifications", glassNotifications)
@@ -171,3 +183,9 @@ class AppState {
             .apply()
     }
 }
+
+/** Languages offered in Settings → Voice input. */
+val VOICE_LANGUAGES = listOf(
+    "de-DE" to "Deutsch", "en-US" to "English", "fr-FR" to "Français", "es-ES" to "Español",
+    "it-IT" to "Italiano", "nl-NL" to "Nederlands", "pl-PL" to "Polski", "tr-TR" to "Türkçe",
+)

@@ -169,6 +169,7 @@ class InputBridge(private val state: AppState) {
         updateCursor()
         modal?.invoke()?.let { view ->
             if (modalHeld) dispatchModal(view, MotionEvent.ACTION_MOVE)
+            (view as? ModalOverlay)?.onCursor(cx, cy)
             return
         }
         if (state.videoTitle != null) {
@@ -390,7 +391,10 @@ class InputBridge(private val state: AppState) {
     fun key(event: KeyEvent) {
         if (countInput) inputEvents++
         modal?.invoke()?.let { view ->
-            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_UP) (view as? ModalOverlay)?.cancel()
+            if (event.action == KeyEvent.ACTION_UP) when (event.keyCode) {
+                KeyEvent.KEYCODE_ESCAPE -> (view as? ModalOverlay)?.cancel()
+                KeyEvent.KEYCODE_ENTER -> (view as? ModalOverlay)?.confirm()
+            }
             return
         }
         val wv = webView ?: return

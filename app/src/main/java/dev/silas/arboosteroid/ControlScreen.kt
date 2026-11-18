@@ -1,5 +1,13 @@
 package dev.silas.arboosteroid
 
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
@@ -365,15 +373,24 @@ private fun ScreenContent(state: AppState, bridge: InputBridge, controls: Glasse
     }
 
     val imeVisible = WindowInsets.isImeVisible
-    Column(
+    // The tab bar sits at the bottom, and slides up to the top on the Control tab so the
+    // touchpad can take the lower part of the screen.
+    val atTop = state.screen == Screen.CONTROL
+    val progress by animateFloatAsState(if (atTop) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "nav")
+    var navHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val navH = with(density) { navHeightPx.toDp() }
+    val showNav = !imeVisible || atTop
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding(),
     ) {
+        val reserved = if (showNav) navH else 0.dp
         Box(
             Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .padding(top = reserved * progress, bottom = reserved * (1f - progress)),
         ) {
             when (state.screen) {
                 Screen.CONTROL -> ControlTab(state, bridge, controls)
@@ -381,17 +398,24 @@ private fun ScreenContent(state: AppState, bridge: InputBridge, controls: Glasse
                 else -> HomeTab(state, controls)
             }
         }
-        // The control panel uses the full screen (touchpad edge to edge); Home is in its toolbar.
-        if (!imeVisible && state.screen != Screen.CONTROL) BottomNav(state)
+        if (showNav) {
+            val travel = with(density) { (maxHeight - navH).roundToPx() }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { navHeightPx = it.height }
+                    .offset { androidx.compose.ui.unit.IntOffset(0, (travel * (1f - progress)).toInt()) },
+            ) { BottomNav(state, top = progress > 0.5f) }
+        }
     }
 }
 
 @Composable
-private fun BottomNav(state: AppState) {
+private fun BottomNav(state: AppState, top: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp, top = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = if (top) 4.dp else 10.dp, top = if (top) 8.dp else 4.dp)
             .glass(24.dp, strong = true)
             .padding(4.dp),
     ) {
@@ -852,7 +876,6 @@ private fun pageLabel(state: AppState): String {
 @Composable
 private fun ControlToolbar(state: AppState, bridge: InputBridge, controls: GlassesControls, connected: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
         Spacer(Modifier.weight(1f))
         MagnifierChip(state, bridge)
         SquareIconButton(AppIcons.Sparkle, "Ask about this", enabled = connected) { controls.askAboutScreen() }
@@ -872,10 +895,13 @@ private fun KeyCluster(bridge: InputBridge, controls: GlassesControls, connected
                 PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PadIconKey(Icons.AutoMirrored.Filled.ArrowBack, "Browser back", connected, Modifier.weight(1f), label = "Back") {
+                    controls.goBack()
+                }
                 PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.weight(1f), accent = true) {
                     controls.toggleSoftKeyboard()
                 }
-                PadKey("Enter", connected, Modifier.weight(2f)) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
+                PadKey("Enter", connected, Modifier.weight(1.3f)) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
             }
         }
         DPad(bridge, connected, dpadSize)
@@ -1688,6 +1714,7 @@ private fun RoundButton(
 
 // --------------------------------------------------------------- settings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: GlassesControls) {
     Column(
@@ -1773,6 +1800,33 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                     Divider()
                     SwitchItem("Show message text", "Off: only app and sender/title are shown", state.notificationText) {
                         state.notificationText = it
+                    }
+                }
+            }
+
+            Caption("Voice input")
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Languages you speak", fontSize = 15.sp)
+                    Text(
+                        "Recognition listens for all selected languages (automatic switching needs Android 14+). " +
+                            "The first one is used when the phone can't tell.",
+                        fontSize = 12.sp,
+                        color = Palette.Muted,
+                    )
+                    val selected = state.voiceLanguageList()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VOICE_LANGUAGES.forEach { (tag, name) ->
+                            val on = selected.any { it.equals(tag, true) }
+                            FilterChip(
+                                selected = on,
+                                onClick = {
+                                    val next = if (on) selected.filterNot { it.equals(tag, true) } else selected + tag
+                                    if (next.isNotEmpty()) state.voiceLanguages = next.joinToString(",")
+                                },
+                                label = { Text(name) },
+                            )
+                        }
                     }
                 }
             }
