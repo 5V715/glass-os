@@ -85,6 +85,20 @@ class GlassesWebView(context: Context) : WebView(context) {
 
     override fun hasWindowFocus(): Boolean = true
 
+    /**
+     * Text selection menus normally open as a floating toolbar in its own popup window,
+     * which the glasses cursor cannot click. They are handed to [GlassAssist] instead.
+     */
+    var actionModeHandler: ((android.view.ActionMode.Callback) -> android.view.ActionMode?)? = null
+
+    override fun startActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode? {
+        val handler = actionModeHandler
+        return if (callback != null && handler != null) handler(callback) else super.startActionMode(callback, type)
+    }
+
+    override fun startActionMode(callback: android.view.ActionMode.Callback?): android.view.ActionMode? =
+        startActionMode(callback, android.view.ActionMode.TYPE_PRIMARY)
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(true)
     }

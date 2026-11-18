@@ -139,6 +139,8 @@ interface GlassesControls {
     fun setShowCalendar(enabled: Boolean)
     fun setGlassNotifications(enabled: Boolean)
     fun setDebugOverlay(enabled: Boolean)
+    fun voiceSearch()
+    fun askAboutScreen()
     fun setSearchEngine(name: String, custom: String)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
     /** Shows the full-screen intro first unless the user opted out. */
@@ -270,6 +272,14 @@ private object AppIcons {
         "mouse",
         "M13,1.07V9h7c0,-4.08 -3.05,-7.44 -7,-7.93zM4,15c0,4.42 3.58,8 8,8s8,-3.58 8,-8v-4H4v4zM11,1.07C7.05,1.56 4,4.92 4,9h7V1.07z",
     )
+    val Mic = icon(
+        "Mic",
+        "M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z",
+    )
+    val Sparkle = icon(
+        "Sparkle",
+        "M19,9l1.25,-2.75L23,5l-2.75,-1.25L19,1l-1.25,2.75L15,5l2.75,1.25L19,9zM11.5,9.5L9,4L6.5,9.5L1,12l5.5,2.5L9,20l2.5,-5.5L17,12l-5.5,-2.5zM19,15l-1.25,2.75L15,19l2.75,1.25L19,23l1.25,-2.75L23,19l-2.75,-1.25L19,15z",
+    )
     val ZoomIn = icon(
         "ZoomIn",
         "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14zM12,10h-2v2L9,12v-2L7,10L7,9h2L9,7h1v2h2v1z",
@@ -371,8 +381,8 @@ private fun ScreenContent(state: AppState, bridge: InputBridge, controls: Glasse
                 else -> HomeTab(state, controls)
             }
         }
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (!imeVisible && !(landscape && state.screen == Screen.CONTROL)) BottomNav(state)
+        // The control panel uses the full screen (touchpad edge to edge); Home is in its toolbar.
+        if (!imeVisible && state.screen != Screen.CONTROL) BottomNav(state)
     }
 }
 
@@ -741,12 +751,22 @@ private fun AddressBar(state: AppState, controls: GlassesControls, connected: Bo
         shape = RoundedCornerShape(26.dp),
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.Muted) },
         trailingIcon = {
-            Button(
-                onClick = go,
-                enabled = connected && input.isNotBlank(),
-                modifier = Modifier.padding(end = 6.dp),
-                shape = RoundedCornerShape(20.dp),
-            ) { Text("Go") }
+            if (input.isBlank()) {
+                IconButton(onClick = { controls.voiceSearch() }, enabled = connected, modifier = Modifier.padding(end = 4.dp)) {
+                    Icon(
+                        AppIcons.Mic,
+                        contentDescription = "Voice search",
+                        tint = if (state.voiceListening) Palette.AccentText else Palette.Muted,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = go,
+                    enabled = connected,
+                    modifier = Modifier.padding(end = 6.dp),
+                    shape = RoundedCornerShape(20.dp),
+                ) { Text("Go") }
+            }
         },
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Palette.Surface2,
@@ -828,134 +848,132 @@ private fun pageLabel(state: AppState): String {
     }
 }
 
-/** Portrait "Thumbs": touchpad on top, big click buttons, keys under the left thumb, D-pad under the right. */
+/** Home, magnifier, Ask about this, screen off and settings, shared by both layouts. */
+@Composable
+private fun ControlToolbar(state: AppState, bridge: InputBridge, controls: GlassesControls, connected: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
+        Spacer(Modifier.weight(1f))
+        MagnifierChip(state, bridge)
+        SquareIconButton(AppIcons.Sparkle, "Ask about this", enabled = connected) { controls.askAboutScreen() }
+        ScreenOffButton(controls, enabled = connected)
+        SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
+    }
+}
+
+/** Esc/Tab/⌫, keyboard and Enter next to the arrow keys. */
+@Composable
+private fun KeyCluster(bridge: InputBridge, controls: GlassesControls, connected: Boolean, dpadSize: androidx.compose.ui.unit.Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PadKey("Esc", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_ESCAPE) }
+                PadKey("Tab", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_TAB) }
+                PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.weight(1f), accent = true) {
+                    controls.toggleSoftKeyboard()
+                }
+                PadKey("Enter", connected, Modifier.weight(2f)) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
+            }
+        }
+        DPad(bridge, connected, dpadSize)
+    }
+}
+
+/**
+ * Portrait: buttons in the upper half, the touchpad fills the whole lower half
+ * (edge to edge, where the thumb rests when holding the phone).
+ */
 @Composable
 private fun ControlPortrait(state: AppState, bridge: InputBridge, controls: GlassesControls) {
     val connected = state.displayInfo != null
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Header("Control", pageLabel(state), online = connected) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagnifierChip(state, bridge)
-                ScreenOffButton(controls, enabled = connected)
-                SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
+    BackHandler { state.screen = Screen.HOME }
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ControlToolbar(state, bridge, controls, connected)
+            ControlBanners(state, controls, connected)
+            Spacer(Modifier.weight(1f))
+            if (state.showSoftKeyboard) KeyCluster(bridge, controls, connected, 46.dp)
+            if (state.showTouchpad) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HoldButton("Left click", Modifier.weight(1f).height(60.dp)) { down -> bridge.button(0, down) }
+                    HoldButton("Right click", Modifier.weight(1f).height(60.dp)) { down -> bridge.button(2, down) }
+                }
             }
         }
-        ControlBanners(state, controls, connected)
-
         if (state.showTouchpad) {
             Touchpad(
                 bridge,
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .heightIn(min = 140.dp),
+                    .weight(1f),
+                status = pageLabel(state),
+                online = connected,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HoldButton("Left click", Modifier.weight(1f).height(58.dp)) { down -> bridge.button(0, down) }
-                HoldButton("Right click", Modifier.weight(1f).height(58.dp)) { down -> bridge.button(2, down) }
-            }
         } else {
             PhysicalMouseHint(Modifier.fillMaxWidth().weight(1f))
-        }
-
-        if (state.showSoftKeyboard) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PadKey("Esc", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_ESCAPE) }
-                        PadKey("Tab", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_TAB) }
-                        PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.weight(1f), accent = true) {
-                            controls.toggleSoftKeyboard()
-                        }
-                        PadKey("Enter", connected, Modifier.weight(2f)) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
-                    }
-                }
-                DPad(bridge, connected, 46.dp)
-            }
         }
     }
 }
 
-/** Landscape "Grip": held like a controller — keys and D-pad left, touchpad centre, clicks right. */
+/**
+ * Landscape: one half buttons, the other half (right by default, left via
+ * Settings) the full-height touchpad.
+ */
 @Composable
 private fun ControlLandscape(state: AppState, bridge: InputBridge, controls: GlassesControls) {
     val connected = state.displayInfo != null
     BackHandler { state.screen = Screen.HOME }
-    Row(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (state.showSoftKeyboard) {
-            Column(
-                Modifier
-                    .width(176.dp)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
-                    Box(Modifier.weight(1f)) { MagnifierChip(state, bridge, Modifier.fillMaxWidth()) }
-                    ScreenOffButton(controls, enabled = connected)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PadKey("Esc", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_ESCAPE) }
-                    PadKey("Tab", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_TAB) }
-                    PadKey("⌫", connected, Modifier.weight(1f)) { bridge.pressKey(KeyEvent.KEYCODE_DEL) }
-                }
-                PadKey("Enter", connected, Modifier.fillMaxWidth()) { bridge.pressKey(KeyEvent.KEYCODE_ENTER) }
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DPad(bridge, connected, 50.dp) }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SquareIconButton(Icons.Filled.Home, "Back to Home") { state.screen = Screen.HOME }
-                ScreenOffButton(controls, enabled = connected)
-                MagnifierChip(state, bridge)
-            }
-        }
-
+    val padLeft = state.touchpadLeft
+    Row(Modifier.fillMaxSize()) {
+        if (padLeft) LandscapePad(state, bridge, connected, padLeft)
         Column(
             Modifier
                 .weight(1f)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            ControlToolbar(state, bridge, controls, connected)
             ControlBanners(state, controls, connected)
+            Spacer(Modifier.weight(1f))
+            if (state.showSoftKeyboard) KeyCluster(bridge, controls, connected, 46.dp)
             if (state.showTouchpad) {
-                Touchpad(bridge, Modifier.fillMaxWidth().weight(1f), status = pageLabel(state), online = connected)
-            } else {
-                PhysicalMouseHint(Modifier.fillMaxWidth().weight(1f))
-            }
-        }
-
-        Column(
-            Modifier
-                .width(150.dp)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (state.showSoftKeyboard) {
-                PadIconKey(AppIcons.Keyboard, "Open keyboard", connected, Modifier.fillMaxWidth(), accent = true, label = "Type") {
-                    controls.toggleSoftKeyboard()
+                Row(Modifier.height(76.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HoldButton("Left click", Modifier.weight(1.4f).fillMaxHeight(), radius = 20.dp) { down -> bridge.button(0, down) }
+                    HoldButton("Right click", Modifier.weight(1f).fillMaxHeight(), radius = 20.dp) { down -> bridge.button(2, down) }
                 }
-            } else {
-                SquareIconButton(Icons.Filled.Settings, "Input settings") { state.screen = Screen.SETTINGS }
-            }
-            if (state.showTouchpad) {
-                HoldButton("Left", Modifier.fillMaxWidth().weight(1.4f), radius = 20.dp) { down -> bridge.button(0, down) }
-                HoldButton("Right", Modifier.fillMaxWidth().weight(1f), radius = 20.dp) { down -> bridge.button(2, down) }
             }
         }
+        if (!padLeft) LandscapePad(state, bridge, connected, padLeft)
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.LandscapePad(state: AppState, bridge: InputBridge, connected: Boolean, padLeft: Boolean) {
+    val modifier = Modifier
+        .weight(1f)
+        .fillMaxHeight()
+    if (state.showTouchpad) {
+        Touchpad(
+            bridge,
+            modifier,
+            status = pageLabel(state),
+            online = connected,
+            shape = if (padLeft) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+            stripStart = padLeft,
+        )
+    } else {
+        PhysicalMouseHint(modifier)
     }
 }
 
@@ -1176,8 +1194,14 @@ private fun HoldButton(label: String, modifier: Modifier, radius: androidx.compo
  * Two-finger drag: scroll. Strip on the right: scroll.
  */
 @Composable
-private fun Touchpad(bridge: InputBridge, modifier: Modifier, status: String? = null, online: Boolean = false) {
-    val shape = RoundedCornerShape(26.dp)
+private fun Touchpad(
+    bridge: InputBridge,
+    modifier: Modifier,
+    status: String? = null,
+    online: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(26.dp),
+    stripStart: Boolean = false,
+) {
     Box(
         modifier
             .clip(shape)
@@ -1195,14 +1219,14 @@ private fun Touchpad(bridge: InputBridge, modifier: Modifier, status: String? = 
                 color = Palette.Muted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(end = 48.dp),
+                modifier = Modifier.padding(start = if (stripStart) 48.dp else 0.dp, end = if (stripStart) 0.dp else 48.dp),
             )
         }
         if (status != null) {
             Row(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = 12.dp, end = 64.dp),
+                    .align(if (stripStart) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(start = if (stripStart) 64.dp else 16.dp, top = 12.dp, end = if (stripStart) 16.dp else 64.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1212,7 +1236,7 @@ private fun Touchpad(bridge: InputBridge, modifier: Modifier, status: String? = 
         }
         Box(
             Modifier
-                .align(Alignment.CenterEnd)
+                .align(if (stripStart) Alignment.CenterStart else Alignment.CenterEnd)
                 .padding(10.dp),
         ) { ScrollStrip(bridge) }
     }
@@ -1686,6 +1710,12 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
         ) {
             Caption("Input")
             Group {
+                SwitchItem(
+                    "Touchpad on the left",
+                    "Landscape control panel: touchpad on the left half, buttons on the right",
+                    state.touchpadLeft,
+                ) { state.touchpadLeft = it }
+                Divider()
                 DropdownSetting(
                     "Mouse injection",
                     "Auto uses script events while a game locks the pointer",

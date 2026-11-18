@@ -6,6 +6,17 @@
   var bridge = window.ARB;
   var isTop = window === window.top;
 
+  // Right click: tell the app, which shows its own menu on the glasses unless the page
+  // handled the click itself (games, web apps that preventDefault).
+  if (isTop) {
+    window.addEventListener('contextmenu', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      setTimeout(function () {
+        try { if (bridge && bridge.ctx) bridge.ctx(!!e.defaultPrevented, a ? a.href : ''); } catch (x) {}
+      }, 0);
+    }, false);
+  }
+
   function log(m) {
     try { if (bridge && isTop) bridge.log(String(m)); } catch (e) {}
   }

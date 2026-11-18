@@ -167,6 +167,10 @@ class InputBridge(private val state: AppState) {
         cx = (cx + mx).coerceIn(0f, (wv.width - 1).coerceAtLeast(0).toFloat())
         cy = (cy + my).coerceIn(0f, (wv.height - 1).coerceAtLeast(0).toFloat())
         updateCursor()
+        modal?.invoke()?.let { view ->
+            if (modalHeld) dispatchModal(view, MotionEvent.ACTION_MOVE)
+            return
+        }
         if (state.videoTitle != null) {
             videoControls?.invoke()?.poke()
             return
@@ -194,6 +198,40 @@ class InputBridge(private val state: AppState) {
         pendingDy = 0f
         if (dx == 0f && dy == 0f) return
         js("window.__arb&&__arb.move($dx,$dy,$cx,$cy)")
+    }
+
+    /** Topmost glasses overlay (menu, region select, ask card) that takes clicks instead of the page. */
+    var modal: (() -> android.view.View?)? = null
+    private var modalDownTime = 0L
+    private var modalHeld = false
+
+    fun cursorPosition(): Pair<Float, Float> = cx to cy
+
+    private fun dispatchModal(view: android.view.View, action: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) modalDownTime = now
+        val ev = MotionEvent.obtain(modalDownTime, now, action, cx, cy, 0)
+        ev.source = InputDevice.SOURCE_TOUCHSCREEN
+        view.dispatchTouchEvent(ev)
+        ev.recycle()
+    }
+
+    /** Clicks while a modal overlay is shown: left = touch on it, right = cancel. */
+    private fun routeToModal(domButton: Int, down: Boolean): Boolean {
+        val view = modal?.invoke() ?: return false
+        if (domButton == 2) {
+            if (down) (view as? ModalOverlay)?.cancel()
+            return true
+        }
+        if (domButton != 0) return true
+        if (down) {
+            modalHeld = true
+            dispatchModal(view, MotionEvent.ACTION_DOWN)
+        } else if (modalHeld) {
+            modalHeld = false
+            dispatchModal(view, MotionEvent.ACTION_UP)
+        }
+        return true
     }
 
     /** Set while a video plays on the glasses: clicks go to its controls instead of the page. */
@@ -225,6 +263,7 @@ class InputBridge(private val state: AppState) {
     /** [domButton]: 0 = left, 1 = middle, 2 = right. */
     fun button(domButton: Int, down: Boolean) {
         if (countInput) inputEvents++
+        if (routeToModal(domButton, down)) return
         if (routeToVideo(down)) return
         val wv = webView ?: return
         if (flushScheduled) {
@@ -350,6 +389,10 @@ class InputBridge(private val state: AppState) {
 
     fun key(event: KeyEvent) {
         if (countInput) inputEvents++
+        modal?.invoke()?.let { view ->
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_UP) (view as? ModalOverlay)?.cancel()
+            return
+        }
         val wv = webView ?: return
         if (!wv.hasFocus()) wv.requestFocus()
         wv.dispatchKeyEvent(KeyEvent(event))

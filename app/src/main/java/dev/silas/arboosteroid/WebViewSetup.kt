@@ -63,6 +63,24 @@ class JsBridge(
         return array.toString()
     }
 
+    /** Right click on a page (from the shim): prevented = the page handled it. */
+    @Volatile
+    var onContextMenu: ((prevented: Boolean, href: String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun ctx(prevented: Boolean, href: String) {
+        main.post { onContextMenu?.invoke(prevented, href) }
+    }
+
+    /** Voice input from the app's own pages (origin checked by the activity). */
+    @Volatile
+    var onVoice: ((target: String) -> Unit)? = null
+
+    @JavascriptInterface
+    fun voice(target: String) {
+        main.post { onVoice?.invoke(target) }
+    }
+
     @JavascriptInterface
     fun onPointerLock(locked: Boolean) {
         main.post { onPointerLockChanged(locked) }
@@ -92,7 +110,9 @@ class JsBridge(
 object WebViewSetup {
     private var defaultUserAgent: String? = null
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** Every finished main-frame load on the glasses (used by "Ask about this"). */
+    var pageFinishedListener: ((url: String) -> Unit)? = null
+
     /** Document-start registration of the debug script; null while the overlay is off. */
     private var debugHandler: androidx.webkit.ScriptHandler? = null
     private var debugJs: String? = null
@@ -117,6 +137,7 @@ object WebViewSetup {
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
     fun configure(webView: WebView, state: AppState, jsBridge: JsBridge) {
         WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect from a desktop
         val shim = webView.context.assets.open("arb-shim.js").bufferedReader().use { it.readText() }
@@ -166,6 +187,7 @@ object WebViewSetup {
 
             override fun onPageFinished(view: WebView, url: String) {
                 state.log("loaded $url")
+                pageFinishedListener?.invoke(url)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

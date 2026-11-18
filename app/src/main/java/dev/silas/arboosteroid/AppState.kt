@@ -69,6 +69,10 @@ class AppState {
 
     /** Show touchpad / soft keyboard even when physical devices are attached. */
     var forceTouchInput by mutableStateOf(false)
+    /** Landscape control panel: touchpad on the left half instead of the right. */
+    var touchpadLeft by mutableStateOf(false)
+    /** The phone is listening for voice input. */
+    var voiceListening by mutableStateOf(false)
     var screen by mutableStateOf(Screen.HOME)
     var gamepadActive by mutableStateOf(false)
 
@@ -133,6 +137,7 @@ class AppState {
         fakePointerLock = p.getBoolean("fakePointerLock", true)
         desktopUserAgent = p.getBoolean("desktopUserAgent", true)
         forceTouchInput = p.getBoolean("forceTouchInput", false)
+        touchpadLeft = p.getBoolean("touchpadLeft", false)
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
         glassNotifications = p.getBoolean("glassNotifications", false)
@@ -153,6 +158,7 @@ class AppState {
             .putBoolean("fakePointerLock", fakePointerLock)
             .putBoolean("desktopUserAgent", desktopUserAgent)
             .putBoolean("forceTouchInput", forceTouchInput)
+            .putBoolean("touchpadLeft", touchpadLeft)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)
             .putBoolean("glassNotifications", glassNotifications)

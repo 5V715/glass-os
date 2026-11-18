@@ -43,6 +43,15 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private lateinit var video: VideoController
     private lateinit var gamepad: GamepadBridge
     private lateinit var debugMonitor: DebugMonitor
+    private lateinit var assist: GlassAssist
+    private var afterMicPermission: (() -> Unit)? = null
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        state.log("microphone permission: $granted")
+        val next = afterMicPermission
+        afterMicPermission = null
+        if (granted) next?.invoke()
+    }
     override lateinit var jellyfin: JellyfinRepo
     private var currentUaMode = UaMode.DEFAULT
 
@@ -92,6 +101,33 @@ class MainActivity : ComponentActivity(), GlassesControls {
         applySearchEngine()
         if (state.showCalendar) applyCalendarSetting(CalendarSource.hasPermission(this))
         jsBridge = JsBridge(state) { locked -> bridge.onPointerLockChanged(locked) }
+        assist = GlassAssist(applicationContext, state, bridge).also { a ->
+            a.requestMicPermission = { onGranted ->
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    onGranted()
+                } else {
+                    afterMicPermission = onGranted
+                    micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+        bridge.modal = { assist.modal() }
+        WebViewSetup.pageFinishedListener = { url -> assist.onPageFinished(url) }
+        jsBridge.onContextMenu = { prevented, href -> assist.onPageContextMenu(prevented, href) }
+        jsBridge.onVoice = { target ->
+            // Voice search from the glasses Home page.
+            if (target == "search" && HomePage.isLocalPage(presentation?.webView?.url)) {
+                val wv = presentation?.webView
+                assist.listen(
+                    "Voice search",
+                    onPartial = { text -> wv?.evaluateJavascript("window.__arbVoice&&__arbVoice(${org.json.JSONObject.quote(text)})", null) },
+                    onFinal = { text ->
+                        val arg = if (text != null) org.json.JSONObject.quote(text) else "null"
+                        wv?.evaluateJavascript("window.__arbVoice&&__arbVoice($arg, ${text != null})", null)
+                    },
+                )
+            }
+        }
         jsBridge.onJellyfin = { op, a, b ->
             if (HomePage.isLocalPage(presentation?.webView?.url)) jellyfinOp(op, a, b)
         }
@@ -185,6 +221,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         gamepad.attach(p.webView)
         video.attach(p)
         debugMonitor.attach(p)
+        assist.presentation = p
         currentUaMode = UaMode.DEFAULT
         p.webView.loadUrl(HomePage.URL)
     }
@@ -333,6 +370,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         val p = presentation ?: return
         presentation = null
         debugMonitor.attach(null)
+        assist.presentation = null
         video.attach(null)
         gamepad.attach(null)
         bridge.detach()
@@ -426,6 +464,13 @@ class MainActivity : ComponentActivity(), GlassesControls {
         presentation?.webView?.evaluateJavascript("window.__arb&&__arb.escape()", null)
         bridge.holdKey(KeyEvent.KEYCODE_ESCAPE, 2000)
     }
+
+    override fun voiceSearch() {
+        if (presentation == null) return
+        assist.listen("Search or address") { text -> if (text != null) navigate(text) }
+    }
+
+    override fun askAboutScreen() = assist.startAsk()
 
     override fun navigate(input: String) {
         val url = ServiceStore.resolveInput(input) ?: return
