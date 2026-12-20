@@ -518,14 +518,15 @@ class MainActivity : ComponentActivity(), GlassesControls {
      */
     private fun updateNativeView(phase: dev.silas.arboosteroid.boost.NativeBoosteroid.Phase, message: String) {
         val p = presentation ?: return
-        val P = dev.silas.arboosteroid.boost.NativeBoosteroid.Phase
-        val onSurface = phase == P.CONNECTING || phase == P.STREAMING
+        val onSurface = phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.CONNECTING ||
+            phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.STREAMING
         val gone = android.view.View.GONE
         val visible = android.view.View.VISIBLE
         p.nativeSurface.visibility = if (onSurface) visible else gone
         p.webView.visibility = if (onSurface) android.view.View.INVISIBLE else visible
         p.cursor.visibility = if (onSurface) android.view.View.INVISIBLE else visible
-        p.nativeStatus.visibility = if (phase == P.CONNECTING) visible else gone
+        p.nativeStatus.visibility =
+            if (phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.CONNECTING) visible else gone
         p.nativeStatus.text = message
         if (onSurface) {
             p.nativeStatus.bringToFront()

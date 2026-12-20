@@ -578,7 +578,9 @@ class NativeBoosteroid(private val listener: NativeListener) {
             send(JSONObject().put("type", "stream").put("action", "lostpackets").put("value", JSONArray(packetNumbers)))
         }
 
-        override fun log(message: String) = this@NativeBoosteroid.log(message)
+        override fun log(message: String) {
+            this@NativeBoosteroid.log(message)
+        }
 
         override fun close() {
             super.close()
