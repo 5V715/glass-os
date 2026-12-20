@@ -81,7 +81,7 @@ public final class VideoAssembler {
     private final Slot[] slots = new Slot[SLOTS];
     private final ReedSolomon[] rsCache = new ReedSolomon[MAX_FEC_SHARDS + 1];
     private final Cipher cipher;
-    private SecretKeySpec key;
+    private volatile SecretKeySpec key;
     private final byte[] iv = new byte[16];
     private byte[] out = new byte[256 * 1024];
     private final byte[] plain = new byte[PAYLOAD];

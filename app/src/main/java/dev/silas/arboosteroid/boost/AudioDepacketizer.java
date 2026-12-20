@@ -27,7 +27,7 @@ public final class AudioDepacketizer {
 
     private final Sink sink;
     private final Cipher cipher;
-    private SecretKeySpec key;
+    private volatile SecretKeySpec key;
     private final byte[] iv = new byte[16];
     private final byte[] plain = new byte[(MAX_OPUS + 15) & ~15];
 

@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayListener)
         inputMonitor.stop()
-        native.stop(silent = true)
+        native.release()
         closePresentation()
         video.release()
         super.onDestroy()
@@ -252,6 +252,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
         debugMonitor.attach(p)
         assist.presentation = p
         p.nativeSurface.holder.addCallback(nativeSurfaceCallback)
+        updateNativeView(native.phase, state.boostMessage)
         currentUaMode = UaMode.DEFAULT
         p.webView.loadUrl(HomePage.URL)
     }

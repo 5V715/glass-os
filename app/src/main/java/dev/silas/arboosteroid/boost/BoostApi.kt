@@ -41,6 +41,7 @@ object BoostAuth {
      */
     fun capture(context: Context, url: String, headers: Map<String, String>): Boolean {
         val uri = android.net.Uri.parse(url)
+        if (uri.scheme != "https") return false
         if (uri.host != "cloud.boosteroid.com" || uri.path?.startsWith("/api/") != true) return false
         val auth = headers.entries.firstOrNull { it.key.equals("Authorization", true) }?.value?.trim()
         if (auth.isNullOrBlank() || auth.length < 20) return false

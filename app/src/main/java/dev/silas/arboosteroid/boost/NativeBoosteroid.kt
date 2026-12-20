@@ -62,14 +62,14 @@ class NativeBoosteroid(private val listener: NativeListener) {
         private set
     @Volatile private var generation = 0
 
-    private var queueSocket: WebSocket? = null
-    private var control: WebSocket? = null
+    @Volatile private var queueSocket: WebSocket? = null
+    @Volatile private var control: WebSocket? = null
     @Volatile private var controlOpen = false
 
     // Stream parameters
     private var width = 1920
     private var height = 1080
-    private var surface: Surface? = null
+    @Volatile private var surface: Surface? = null
     @Volatile private var udpIp: String? = null
     @Volatile private var videoPort = 0
     @Volatile private var audioPort = 0
@@ -82,9 +82,9 @@ class NativeBoosteroid(private val listener: NativeListener) {
     private var appId = 0
     var bitrateMax = 15_000_000
 
-    private var video: VideoChannel? = null
-    private var audio: AudioChannel? = null
-    private var keepalive: ScheduledFuture<*>? = null
+    @Volatile private var video: VideoChannel? = null
+    @Volatile private var audio: AudioChannel? = null
+    @Volatile private var keepalive: ScheduledFuture<*>? = null
 
     private val idCmd = AtomicLong(0)
     private var timeCounter = 0
@@ -94,10 +94,10 @@ class NativeBoosteroid(private val listener: NativeListener) {
 
     private fun log(msg: String) = main.post { listener.log("native: $msg") }
 
-    private fun setPhase(p: Phase, msg: String) {
+    private fun setPhase(p: Phase, msg: String, quiet: Boolean = false) {
         phase = p
         main.post { listener.onPhase(p, msg) }
-        log("$p — $msg")
+        if (!quiet) log("$p — $msg")
     }
 
     // ------------------------------------------------------------------ games
@@ -136,14 +136,14 @@ class NativeBoosteroid(private val listener: NativeListener) {
                 log("possibility for ${game.id}: $possible")
                 val uid = api.userId()
                 if (gen != generation) return@execute
-                openQueue(gen, uid)
+                openQueue(gen, uid, game.id)
             } catch (e: Exception) {
                 if (gen == generation) setPhase(Phase.ERROR, describe(e))
             }
         }
     }
 
-    private fun openQueue(gen: Int, uid: Int) {
+    private fun openQueue(gen: Int, uid: Int, gameId: Int) {
         val token = URLEncoder.encode(BoostAuth.rawToken ?: "", "UTF-8")
         val req = Request.Builder()
             .url("wss://cloud.boosteroid.com/ws?uid=$uid&token=$token")
@@ -151,25 +151,37 @@ class NativeBoosteroid(private val listener: NativeListener) {
             .build()
         queueSocket = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (gen != generation) {
+                    webSocket.cancel()
+                    return
+                }
                 log("queue socket open")
                 io.execute {
+                    if (gen != generation) return@execute
                     try {
-                        api.enqueue(appId)
+                        api.enqueue(gameId)
                     } catch (e: Exception) {
-                        if (gen == generation) setPhase(Phase.ERROR, "Could not join the queue: ${describe(e)}")
+                        end(gen, Phase.ERROR, "Could not join the queue: ${describe(e)}")
                     }
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+                if (gen == generation && phase == Phase.QUEUED) {
+                    end(gen, Phase.ERROR, "The queue connection was closed by the server ($code).")
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (gen != generation) return
-                log("queue ← ${text.take(300)}")
+                log("queue ← ${if (text.contains("\"start\"")) "queues/start (token redacted)" else text.take(300)}")
                 handleQueue(gen, text)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (gen == generation && phase == Phase.QUEUED) {
-                    setPhase(Phase.ERROR, "Queue connection failed: ${t.message} ${response?.code ?: ""}")
+                    end(gen, Phase.ERROR, "Queue connection failed: ${t.message} ${response?.code ?: ""}")
                 }
             }
         })
@@ -195,14 +207,15 @@ class NativeBoosteroid(private val listener: NativeListener) {
             }
             type.equals("queues", true) && (action.equals("removed", true) || action.equals("unavailable", true) || action.equals("canceled", true)) -> {
                 val reason = (value as? JSONObject)?.optString("reason")?.takeIf { it.isNotBlank() }
-                setPhase(Phase.ERROR, "Queue: $action${reason?.let { " — $it" } ?: ""}")
+                end(gen, Phase.ERROR, "Queue: $action${reason?.let { " — $it" } ?: ""}")
             }
-            type.equals("websocket", true) && action.equals("closed", true) ->
-                setPhase(Phase.ERROR, "The queue connection was closed by the server.")
+            type.equals("websocket", true) && action.equals("closed", true) && phase == Phase.QUEUED ->
+                end(gen, Phase.ERROR, "The queue connection was closed by the server.")
         }
     }
 
     private fun startSession(gen: Int, sessionToken: String) {
+        if (gen != generation) return
         try {
             setPhase(Phase.STARTING, "Machine ready, starting the session…")
             val start = api.start(sessionToken)
@@ -211,13 +224,14 @@ class NativeBoosteroid(private val listener: NativeListener) {
             log("details gw=${details.gateway} vmTime=${details.vmTimeSeconds}")
             if (gen != generation) return
             val gateway = details.gateway ?: pickGateway(start.gateways.ifEmpty { api.gateways() }, details.queryString)
+            if (gen != generation) return
             if (gateway == null) {
-                setPhase(Phase.ERROR, "No gateway reachable.")
+                end(gen, Phase.ERROR, "No gateway reachable.")
                 return
             }
             connect(gen, gateway, details.queryString)
         } catch (e: Exception) {
-            if (gen == generation) setPhase(Phase.ERROR, "Starting failed: ${describe(e)}")
+            end(gen, Phase.ERROR, "Starting failed: ${describe(e)}")
         }
     }
 
@@ -229,30 +243,34 @@ class NativeBoosteroid(private val listener: NativeListener) {
         if (ordered.size == 1) return ordered[0].address
         val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
         val latch = java.util.concurrent.CountDownLatch(ordered.size)
+        val sockets = mutableListOf<WebSocket>()
         for (g in ordered) {
+            val done = java.util.concurrent.atomic.AtomicBoolean(false)
             val req = Request.Builder()
                 .url("wss://${hostPort(g.address)}/?$qs&ping=1")
                 .header("User-Agent", BoostApi.USER_AGENT)
                 .build()
             var sent = 0L
-            http.newWebSocket(req, object : WebSocketListener() {
+            sockets += http.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     sent = System.currentTimeMillis()
                     webSocket.send("{\"type\":\"settings\",\"action\":\"ping\",\"value\":$sent}")
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!done.compareAndSet(false, true)) return
                     results[g.address] = System.currentTimeMillis() - sent
                     webSocket.close(1000, "End ping")
                     latch.countDown()
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    latch.countDown()
+                    if (done.compareAndSet(false, true)) latch.countDown()
                 }
             })
         }
         latch.await(5, TimeUnit.SECONDS)
+        sockets.forEach { it.cancel() }
         log("gateway pings: $results")
         return results.minByOrNull { it.value }?.key ?: ordered.firstOrNull()?.address
     }
@@ -265,8 +283,12 @@ class NativeBoosteroid(private val listener: NativeListener) {
             Request.Builder().url(url).header("User-Agent", BoostApi.USER_AGENT).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (gen != generation) {
+                        webSocket.cancel()
+                        return
+                    }
                     controlOpen = true
-                    send(JSONObject().put("type", "stream").put("action", "page").put("is_visible", true))
+                    webSocket.send(JSONObject().put("type", "stream").put("action", "page").put("is_visible", true).toString())
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -274,16 +296,17 @@ class NativeBoosteroid(private val listener: NativeListener) {
                     handleControl(text)
                 }
 
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                    end(gen, Phase.ENDED, "Stream closed ($code${if (reason.isNotBlank()) " $reason" else ""})")
+                }
+
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    controlOpen = false
-                    if (gen == generation && phase != Phase.ERROR) setPhase(Phase.ENDED, "Stream closed ($code $reason)")
-                    main.post { listener.onStreamingChanged(false) }
+                    end(gen, Phase.ENDED, "Stream closed ($code)")
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    controlOpen = false
-                    if (gen == generation) setPhase(Phase.ERROR, "Stream connection failed: ${t.message} ${response?.code ?: ""}")
-                    main.post { listener.onStreamingChanged(false) }
+                    end(gen, Phase.ERROR, "Stream connection failed: ${t.message} ${response?.code ?: ""}")
                 }
             },
         )
@@ -307,17 +330,34 @@ class NativeBoosteroid(private val listener: NativeListener) {
         val action = msg.optString("action")
         val value = msg.opt("value")
         val chatty = (type == "stream" && action == "bitrate") || msg.has("time")
-        if (!chatty) log("control ← ${text.take(300)}")
+        when {
+            type == "stream" && action == "key" -> log("control ← stream/key (redacted)")
+            !chatty -> log("control ← ${text.take(300)}")
+        }
         when (type) {
             "settings" -> when (action) {
                 "udpforward" -> {
-                    udpIp = msg.optString("ip")
-                    videoPort = msg.optInt("videoport")
-                    audioPort = msg.optInt("audioport")
-                    maybeStartMedia()
+                    val src = if (msg.has("ip")) msg else (value as? JSONObject ?: msg)
+                    val host = src.optString("ip")
+                    videoPort = src.optInt("videoport")
+                    audioPort = src.optInt("audioport")
+                    val gen = generation
+                    // Resolve off the main thread in case it is ever a host name.
+                    io.execute {
+                        val ip = runCatching { InetAddress.getByName(host).hostAddress }.getOrNull()
+                        if (gen != generation) return@execute
+                        if (ip == null) {
+                            end(gen, Phase.ERROR, "Bad stream address: $host")
+                        } else {
+                            udpIp = ip
+                            maybeStartMedia()
+                        }
+                    }
                 }
-                "progress" -> (value as? Number)?.let { setPhase(Phase.CONNECTING, "Loading the game… ${it.toInt()} %") }
-                "terminating" -> setPhase(Phase.ENDED, "The session is ending.")
+                "progress" -> if (phase != Phase.STREAMING) {
+                    (value as? Number)?.let { setPhase(Phase.CONNECTING, "Loading the game… ${it.toInt()} %") }
+                }
+                "terminating" -> end(generation, Phase.ENDED, "The session is ending.")
             }
             "stream" -> when (action) {
                 "key" -> {
@@ -349,7 +389,7 @@ class NativeBoosteroid(private val listener: NativeListener) {
                 }
                 "getstatus" -> sendStatus()
             }
-            "message" -> setPhase(phase, "Server: ${value ?: action}")
+            "message" -> if (phase != Phase.STREAMING) setPhase(phase, "Server: ${value ?: action}") else log("server message: ${value ?: action}")
             "controller" -> if (action == "connected") {
                 val name = msg.optString("name")
                 val id = msg.optInt("id")
@@ -385,8 +425,12 @@ class NativeBoosteroid(private val listener: NativeListener) {
     /** The glasses surface to render on; may arrive before or after the stream. */
     fun setSurface(s: Surface?) {
         surface = s
-        if (s != null) main.post { maybeStartMedia() }
-        else video?.releaseDecoder()
+        val v = video
+        when {
+            s == null -> v?.releaseDecoder()
+            v != null -> v.attachSurface(s)
+            else -> maybeStartMedia()
+        }
     }
 
     private fun maybeStartMedia() {
@@ -420,7 +464,7 @@ class NativeBoosteroid(private val listener: NativeListener) {
                 setPhase(Phase.STREAMING, "Streaming")
                 listener.onStreamingChanged(true)
             } catch (e: Exception) {
-                setPhase(Phase.ERROR, "Media start failed: ${e.message}")
+                end(generation, Phase.ERROR, "Media start failed: ${e.message}")
             }
         }
     }
@@ -486,7 +530,7 @@ class NativeBoosteroid(private val listener: NativeListener) {
     private inner class VideoChannel(ip: String, port: Int, key: String, private val codec: Int, private var surface: Surface) :
         UdpChannel(ip, port, 1500), VideoAssembler.Sink {
         val assembler = VideoAssembler(this).apply { setKey(key); setCodec(codec); setSvc(svc) }
-        private var decoder: MediaCodec? = null
+        @Volatile private var decoder: MediaCodec? = null
         @Volatile private var outputRunning = false
         private var pts = 0L
 
@@ -533,6 +577,14 @@ class NativeBoosteroid(private val listener: NativeListener) {
                     break
                 }
             }
+        }
+
+        /** New glasses surface (e.g. the presentation was recreated): new decoder, fresh keyframe. */
+        fun attachSurface(s: Surface) {
+            releaseDecoder()
+            surface = s
+            runCatching { createDecoder() }.onFailure { log("decoder re-create failed: ${it.message}") }
+            onKeyframeNeeded("new surface")
         }
 
         fun releaseDecoder() {
@@ -759,10 +811,25 @@ class NativeBoosteroid(private val listener: NativeListener) {
         val down = event.action == KeyEvent.ACTION_DOWN
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
         when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> {
+                val bit = when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> 1
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 2
+                    KeyEvent.KEYCODE_DPAD_DOWN -> 4
+                    else -> 8
+                }
+                val k = "$id:hat"
+                val prev = axisState[k] ?: 0
+                val hat = if (down) prev or bit else prev and bit.inv()
+                if (hat != prev) {
+                    axisState[k] = hat
+                    sendInput(JSONObject().put("type", "controller").put("action", "pad").put("hat", hat).put("id", id), false)
+                }
+            }
             KeyEvent.KEYCODE_BUTTON_L2 -> axis(id, 2, if (down) 32767 else -32767, force = true)
             KeyEvent.KEYCODE_BUTTON_R2 -> axis(id, 5, if (down) 32767 else -32767, force = true)
             else -> {
-                val b = BoostKeys.controllerButton(event.keyCode) ?: return false
+                val b = BoostKeys.controllerButton(event.keyCode) ?: return true
                 fun button(v: Int) = sendInput(
                     JSONObject().put("type", "controller").put("action", "button")
                         .put("button", b).put("value", v).put("id", id),
@@ -823,8 +890,37 @@ class NativeBoosteroid(private val listener: NativeListener) {
 
     // ------------------------------------------------------------------- stop
 
+    /**
+     * Ends the session from a callback of generation [gen]: frees everything and reports
+     * [p]. Ignored if the session was already replaced or stopped.
+     */
+    private fun end(gen: Int, p: Phase, msg: String) {
+        main.post {
+            if (gen != generation) return@post
+            teardown()
+            setPhase(p, msg)
+            listener.onStreamingChanged(false)
+        }
+    }
+
+    /** Stops the session the user started (also leaves the queue). */
     fun stop(silent: Boolean = false) {
         val wasQueued = phase == Phase.QUEUED
+        teardown()
+        if (wasQueued) io.execute { runCatching { api.dequeue() } }
+        setPhase(Phase.IDLE, "Stopped", quiet = silent)
+        main.post { listener.onStreamingChanged(false) }
+    }
+
+    /** Frees executors and the HTTP client; the instance is unusable afterwards. */
+    fun release() {
+        stop(silent = true)
+        io.shutdown()
+        timers.shutdownNow()
+        http.dispatcher.executorService.shutdown()
+    }
+
+    private fun teardown() {
         generation++
         queueSocket?.close(1000, "Close socket")
         queueSocket = null
@@ -843,8 +939,5 @@ class NativeBoosteroid(private val listener: NativeListener) {
         codecKnown = false
         controllerIds.clear()
         axisState.clear()
-        if (wasQueued) io.execute { runCatching { api.dequeue() } }
-        if (!silent) setPhase(Phase.IDLE, "Stopped")
-        main.post { listener.onStreamingChanged(false) }
     }
 }
