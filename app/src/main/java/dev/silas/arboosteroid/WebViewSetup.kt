@@ -137,6 +137,19 @@ object WebViewSetup {
         }
     }
 
+    /** Picks up the user's Boosteroid web session for the native client (see BoostAuth). */
+    fun captureBoostSession(context: android.content.Context, state: AppState, request: WebResourceRequest) {
+        val url = request.url ?: return
+        if (url.host != "cloud.boosteroid.com") return
+        if (dev.silas.arboosteroid.boost.BoostAuth.capture(context, url.toString(), request.requestHeaders ?: emptyMap())) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val first = !state.boostSignedIn
+                state.boostSignedIn = true
+                if (first) state.log("Boosteroid session picked up for the native client")
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun configure(webView: WebView, state: AppState, jsBridge: JsBridge) {
         WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect from a desktop
@@ -173,8 +186,10 @@ object WebViewSetup {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                homeResponse(view.context.applicationContext, request)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                captureBoostSession(view.context.applicationContext, state, request)
+                return homeResponse(view.context.applicationContext, request)
+            }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 state.glassesUrl = url
@@ -298,6 +313,11 @@ object WebViewSetup {
         state.log("phone: using unmodified user agent for sign-in")
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                captureBoostSession(view.context.applicationContext, state, request)
+                return null
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 state.log("phone: loading $url")
