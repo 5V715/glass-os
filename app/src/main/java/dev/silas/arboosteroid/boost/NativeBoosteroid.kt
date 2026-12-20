@@ -167,10 +167,10 @@ class NativeBoosteroid(private val listener: NativeListener) {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(code, null)
                 if (gen == generation && phase == Phase.QUEUED) {
                     end(gen, Phase.ERROR, "The queue connection was closed by the server ($code).")
                 }
+                runCatching { webSocket.close(1000, null) }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -297,8 +297,8 @@ class NativeBoosteroid(private val listener: NativeListener) {
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(code, null)
                     end(gen, Phase.ENDED, "Stream closed ($code${if (reason.isNotBlank()) " $reason" else ""})")
+                    runCatching { webSocket.close(1000, null) }
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -345,12 +345,15 @@ class NativeBoosteroid(private val listener: NativeListener) {
                     // Resolve off the main thread in case it is ever a host name.
                     io.execute {
                         val ip = runCatching { InetAddress.getByName(host).hostAddress }.getOrNull()
-                        if (gen != generation) return@execute
                         if (ip == null) {
                             end(gen, Phase.ERROR, "Bad stream address: $host")
                         } else {
-                            udpIp = ip
-                            maybeStartMedia()
+                            main.post {
+                                if (gen == generation) {
+                                    udpIp = ip
+                                    maybeStartMedia()
+                                }
+                            }
                         }
                     }
                 }
@@ -531,6 +534,10 @@ class NativeBoosteroid(private val listener: NativeListener) {
         UdpChannel(ip, port, 1500), VideoAssembler.Sink {
         val assembler = VideoAssembler(this).apply { setKey(key); setCodec(codec); setSvc(svc) }
         @Volatile private var decoder: MediaCodec? = null
+        /** Guards decoder input against release/re-create from the main thread. */
+        private val decoderLock = Any()
+        /** After a new decoder: drop frames until the next keyframe. */
+        @Volatile private var needKeyframe = false
         @Volatile private var outputRunning = false
         private var pts = 0L
 
@@ -544,7 +551,9 @@ class NativeBoosteroid(private val listener: NativeListener) {
             else -> MediaFormat.MIMETYPE_VIDEO_AVC
         }
 
-        private fun createDecoder() {
+        private fun createDecoder() = synchronized(decoderLock) { createDecoderLocked() }
+
+        private fun createDecoderLocked() {
             val format = MediaFormat.createVideoFormat(mime(), width, height).apply {
                 setInteger(MediaFormat.KEY_MAX_WIDTH, maxOf(width, 1920))
                 setInteger(MediaFormat.KEY_MAX_HEIGHT, maxOf(height, 1080))
@@ -564,6 +573,7 @@ class NativeBoosteroid(private val listener: NativeListener) {
             decoder = codec
             log("decoder ${codec.name} for ${mime()} ${width}x$height")
             outputRunning = true
+            needKeyframe = true
             Thread({ drain(codec) }, "boost-video-out").apply { priority = Thread.MAX_PRIORITY; start() }
         }
 
@@ -587,7 +597,7 @@ class NativeBoosteroid(private val listener: NativeListener) {
             onKeyframeNeeded("new surface")
         }
 
-        fun releaseDecoder() {
+        fun releaseDecoder() = synchronized(decoderLock) {
             outputRunning = false
             decoder?.let { runCatching { it.stop() }; runCatching { it.release() } }
             decoder = null
@@ -598,7 +608,15 @@ class NativeBoosteroid(private val listener: NativeListener) {
         }
 
         override fun onFrame(data: ByteArray, length: Int, frameNumber: Int, keyframe: Boolean) {
+            synchronized(decoderLock) { feed(data, length, frameNumber, keyframe) }
+        }
+
+        private fun feed(data: ByteArray, length: Int, frameNumber: Int, keyframe: Boolean) {
             val codec = decoder ?: return
+            if (needKeyframe) {
+                if (!keyframe) return
+                needKeyframe = false
+            }
             try {
                 val idx = codec.dequeueInputBuffer(20_000)
                 if (idx < 0) {
