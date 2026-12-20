@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.silas.arboosteroid"
+    namespace = "dev.silas.glassos"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.silas.arboosteroid"
+        applicationId = "dev.silas.glassos"
         minSdk = 29
         targetSdk = 35
         versionCode = 1
