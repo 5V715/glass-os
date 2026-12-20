@@ -44,6 +44,12 @@ class MainActivity : ComponentActivity(), GlassesControls {
     private lateinit var gamepad: GamepadBridge
     private lateinit var debugMonitor: DebugMonitor
     private lateinit var assist: GlassAssist
+    private lateinit var native: dev.silas.arboosteroid.boost.NativeBoosteroid
+    private val nativeSurfaceCallback = object : android.view.SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: android.view.SurfaceHolder) = native.setSurface(holder.surface)
+        override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = native.setSurface(null)
+    }
     private var afterMicPermission: (() -> Unit)? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -74,6 +80,28 @@ class MainActivity : ComponentActivity(), GlassesControls {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         state.load(this)
+        dev.silas.arboosteroid.boost.BoostAuth.load(this)
+        state.boostSignedIn = dev.silas.arboosteroid.boost.BoostAuth.available
+        native = dev.silas.arboosteroid.boost.NativeBoosteroid(object : dev.silas.arboosteroid.boost.NativeListener {
+            override fun onPhase(phase: dev.silas.arboosteroid.boost.NativeBoosteroid.Phase, message: String) {
+                state.boostPhase = phase.name
+                state.boostMessage = message
+                updateNativeView(phase, message)
+                if (phase != dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.QUEUED) {
+                    state.boostQueuePosition = null
+                    state.boostQueueEta = null
+                }
+            }
+
+            override fun onQueue(position: Int, etaSeconds: Int) {
+                state.boostQueuePosition = position
+                state.boostQueueEta = etaSeconds
+            }
+
+            override fun onStreamingChanged(streaming: Boolean) = showNativeStream(streaming)
+
+            override fun log(message: String) = state.log(message)
+        })
         state.services.addAll(ServiceStore.load(this))
         HomePage.services = state.services.toList()
 
@@ -180,6 +208,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayListener)
         inputMonitor.stop()
+        native.release()
         closePresentation()
         video.release()
         super.onDestroy()
@@ -222,6 +251,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
         video.attach(p)
         debugMonitor.attach(p)
         assist.presentation = p
+        p.nativeSurface.holder.addCallback(nativeSurfaceCallback)
+        updateNativeView(native.phase, state.boostMessage)
         currentUaMode = UaMode.DEFAULT
         p.webView.loadUrl(HomePage.URL)
     }
@@ -371,6 +402,8 @@ class MainActivity : ComponentActivity(), GlassesControls {
         presentation = null
         debugMonitor.attach(null)
         assist.presentation = null
+        p.nativeSurface.holder.removeCallback(nativeSurfaceCallback)
+        native.setSurface(null)
         video.attach(null)
         gamepad.attach(null)
         bridge.detach()
@@ -382,6 +415,7 @@ class MainActivity : ComponentActivity(), GlassesControls {
     // ------------------------------------------------------------ keyboard
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (native.streaming && isControllerSource(event.source) && native.controllerMotion(event)) return true
         if (state.videoTitle == null && gamepad.handleMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
@@ -390,6 +424,9 @@ class MainActivity : ComponentActivity(), GlassesControls {
         // Screen off: volume keys still change the volume (without the bright on-screen panel);
         // holding both for 1 s turns the screen back on.
         if (state.phoneDimmed && handleDimmedVolume(event)) return true
+        if (native.streaming && (isControllerSource(event.source) || KeyEvent.isGamepadButton(event.keyCode)) &&
+            native.controllerKey(event)
+        ) return true
         if (state.signInService == null && state.videoTitle == null && gamepad.handleKey(event)) return true
         if (state.videoTitle != null && handleVideoKey(event)) return true
         if (bridge.hasTarget && isPhysicalKeyboard(event)) {
@@ -463,6 +500,68 @@ class MainActivity : ComponentActivity(), GlassesControls {
         state.log("exit: release pointer lock + hold Esc for 2 s")
         presentation?.webView?.evaluateJavascript("window.__arb&&__arb.escape()", null)
         bridge.holdKey(KeyEvent.KEYCODE_ESCAPE, 2000)
+    }
+
+    private fun isControllerSource(source: Int): Boolean =
+        (source and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+            (source and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+
+    /** Shows the native video surface on the glasses (instead of the web page) while streaming. */
+    private fun showNativeStream(streaming: Boolean) {
+        state.boostStreaming = streaming
+        bridge.native = if (streaming) native else null
+        updateNativeView(native.phase, state.boostMessage)
+    }
+
+    /**
+     * The glasses show the web page until the stream connects; from then on the video
+     * surface (black, with a status line until the first frames) and no cursor.
+     */
+    private fun updateNativeView(phase: dev.silas.arboosteroid.boost.NativeBoosteroid.Phase, message: String) {
+        val p = presentation ?: return
+        val onSurface = phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.CONNECTING ||
+            phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.STREAMING
+        val gone = android.view.View.GONE
+        val visible = android.view.View.VISIBLE
+        p.nativeSurface.visibility = if (onSurface) visible else gone
+        p.webView.visibility = if (onSurface) android.view.View.INVISIBLE else visible
+        p.cursor.visibility = if (onSurface) android.view.View.INVISIBLE else visible
+        p.nativeStatus.visibility =
+            if (phase == dev.silas.arboosteroid.boost.NativeBoosteroid.Phase.CONNECTING) visible else gone
+        p.nativeStatus.text = message
+        if (onSurface) {
+            p.nativeStatus.bringToFront()
+            p.cursor.bringToFront()
+        }
+    }
+
+    override fun boostLoadGames() {
+        state.boostGamesError = null
+        native.loadGames { games, error ->
+            if (games != null) state.boostGames = games
+            state.boostGamesError = error ?: if (games.isNullOrEmpty()) "No installed games found in your Boosteroid library." else null
+        }
+    }
+
+    override fun boostPlay(game: dev.silas.arboosteroid.boost.BoostGame) {
+        val p = presentation
+        if (p == null) {
+            state.boostMessage = "Connect the glasses first."
+            return
+        }
+        val mode = p.display.mode
+        native.play(game, mode.physicalWidth, mode.physicalHeight)
+    }
+
+    override fun boostStop() {
+        native.stop()
+    }
+
+    override fun boostForgetSession() {
+        native.stop(silent = true)
+        dev.silas.arboosteroid.boost.BoostAuth.clear(this)
+        state.boostSignedIn = false
+        state.boostGames = emptyList()
     }
 
     override fun voiceSearch() {

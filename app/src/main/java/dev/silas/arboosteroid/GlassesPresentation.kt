@@ -40,6 +40,12 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
         private set
     lateinit var root: FrameLayout
         private set
+    /** Video surface for the native Boosteroid client (hidden unless streaming). */
+    lateinit var nativeSurface: android.view.SurfaceView
+        private set
+    /** Status line shown over the black surface while the native stream connects. */
+    lateinit var nativeStatus: android.widget.TextView
+        private set
     lateinit var notifications: NotificationOverlay
         private set
 
@@ -63,6 +69,22 @@ class GlassesPresentation(outerContext: Context, display: Display, private val i
         root.addView(
             playerView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        nativeSurface = android.view.SurfaceView(context).apply { visibility = View.GONE }
+        root.addView(
+            nativeSurface,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        nativeStatus = android.widget.TextView(context).apply {
+            visibility = View.GONE
+            setTextColor(Color.WHITE)
+            textSize = 26f
+            gravity = android.view.Gravity.CENTER
+            typeface = runCatching { context.resources.getFont(R.font.sora) }.getOrNull()
+        }
+        root.addView(
+            nativeStatus,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER),
         )
         notifications = NotificationOverlay(context)
         root.addView(notifications, NotificationOverlay.layoutParams(context))

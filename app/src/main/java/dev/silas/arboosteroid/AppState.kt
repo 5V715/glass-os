@@ -29,7 +29,7 @@ enum class MouseMode(val label: String) {
 /** An item in the offline play queue ("jellyfin" id or "local" uri). */
 data class QueueItem(val kind: String, val id: String, val title: String)
 
-enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG, JELLYFIN }
+enum class Screen { HOME, CONTROL, MEDIA, SETTINGS, LOG, JELLYFIN, BOOST }
 
 data class ModeInfo(val id: Int, val width: Int, val height: Int, val refreshRate: Float, val active: Boolean) {
     val label: String get() = "$width×$height · ${Math.round(refreshRate)} Hz"
@@ -69,6 +69,17 @@ class AppState {
 
     /** Show touchpad / soft keyboard even when physical devices are attached. */
     var forceTouchInput by mutableStateOf(false)
+    /** Experimental native Boosteroid client (own stream protocol implementation). */
+    var nativeBoost by mutableStateOf(false)
+    var boostSignedIn by mutableStateOf(false)
+    var boostPhase by mutableStateOf("IDLE")
+    var boostMessage by mutableStateOf("Pick a game to start.")
+    var boostQueuePosition by mutableStateOf<Int?>(null)
+    var boostQueueEta by mutableStateOf<Int?>(null)
+    var boostStreaming by mutableStateOf(false)
+    var boostGames by mutableStateOf<List<dev.silas.arboosteroid.boost.BoostGame>>(emptyList())
+    var boostGamesError by mutableStateOf<String?>(null)
+
     /** Landscape control panel: touchpad on the left half instead of the right. */
     var touchpadLeft by mutableStateOf(false)
     /** Comma-separated BCP-47 tags for voice input; empty = the phone's languages + German + English. */
@@ -148,6 +159,7 @@ class AppState {
         desktopUserAgent = p.getBoolean("desktopUserAgent", true)
         forceTouchInput = p.getBoolean("forceTouchInput", false)
         touchpadLeft = p.getBoolean("touchpadLeft", false)
+        nativeBoost = p.getBoolean("nativeBoost", false)
         voiceLanguages = p.getString("voiceLanguages", "") ?: ""
         preferredModeKey = p.getString("preferredModeKey", "") ?: ""
         showCalendar = p.getBoolean("showCalendar", false)
@@ -170,6 +182,7 @@ class AppState {
             .putBoolean("desktopUserAgent", desktopUserAgent)
             .putBoolean("forceTouchInput", forceTouchInput)
             .putBoolean("touchpadLeft", touchpadLeft)
+            .putBoolean("nativeBoost", nativeBoost)
             .putString("voiceLanguages", voiceLanguages)
             .putString("preferredModeKey", preferredModeKey)
             .putBoolean("showCalendar", showCalendar)

@@ -17,6 +17,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Unit tests (native Boosteroid FEC / depacketizers)
+        run: ./gradlew testStandardDebugUnitTest --stacktrace
+
       - name: Build debug APKs
         run: ./gradlew assembleStandardDebug assembleNotifyDebug --stacktrace
 
@@ -24,8 +27,10 @@ jobs:
         with:
           name: ar-boosteroid-debug-apk
           path: app/build/outputs/apk/standard/debug/*.apk
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
           name: glass-os-with-notifications-apk
           path: app/build/outputs/apk/notify/debug/*.apk
+          retention-days: 7

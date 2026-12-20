@@ -148,6 +148,10 @@ interface GlassesControls {
     fun setGlassNotifications(enabled: Boolean)
     fun setDebugOverlay(enabled: Boolean)
     fun voiceSearch()
+    fun boostLoadGames()
+    fun boostPlay(game: dev.silas.arboosteroid.boost.BoostGame)
+    fun boostStop()
+    fun boostForgetSession()
     fun askAboutScreen()
     fun setSearchEngine(name: String, custom: String)
     fun setPhoneDimmed(dimmed: Boolean, pocket: Boolean = false)
@@ -369,6 +373,11 @@ private fun ScreenContent(state: AppState, bridge: InputBridge, controls: Glasse
             JellyfinScreen(state, controls)
             return
         }
+        Screen.BOOST -> {
+            BackHandler { state.screen = Screen.HOME }
+            BoostScreen(state, controls)
+            return
+        }
         else -> Unit
     }
 
@@ -556,7 +565,9 @@ private fun HomeTab(state: AppState, controls: GlassesControls) {
             )
         }
 
-        val tiles: List<Any> = state.services + listOf(VIDEOS_TILE, JELLYFIN_TILE, ADD_TILE)
+        val tiles: List<Any> = state.services +
+            (if (state.nativeBoost) listOf(BOOST_TILE) else emptyList()) +
+            listOf(VIDEOS_TILE, JELLYFIN_TILE, ADD_TILE)
         tiles.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { tile ->
@@ -565,6 +576,7 @@ private fun HomeTab(state: AppState, controls: GlassesControls) {
                             is Service -> ServiceTile(tile, state, controls, connected)
                             VIDEOS_TILE -> VideosTile(state)
                             JELLYFIN_TILE -> JellyfinTile(state, controls)
+                            BOOST_TILE -> BoostTile(state)
                             else -> AddTile { state.editingService = Service(ServiceStore.newId(), "", "") }
                         }
                     }
@@ -711,6 +723,21 @@ private fun ServiceTile(service: Service, state: AppState, controls: GlassesCont
 
 private const val VIDEOS_TILE = "tile:videos"
 private const val JELLYFIN_TILE = "tile:jellyfin"
+private const val BOOST_TILE = "tile:boost-native"
+
+@Composable
+private fun BoostTile(state: AppState) {
+    TileFrame(
+        title = "Boosteroid native",
+        subtitle = when {
+            state.boostStreaming -> "Streaming"
+            state.boostPhase == "QUEUED" -> "In the queue" + (state.boostQueuePosition?.let { " · #$it" } ?: "")
+            !state.boostSignedIn -> "Sign in via the web version"
+            else -> "Experimental"
+        },
+        onClick = { state.screen = Screen.BOOST },
+    ) { SymbolIcon(Icons.Filled.PlayArrow) }
+}
 private const val ADD_TILE = "tile:add"
 
 @Composable
@@ -1875,6 +1902,15 @@ private fun SettingsScreen(state: AppState, bridge: InputBridge, controls: Glass
                 SwitchItem("Show calendar", "Upcoming events from this phone's calendars", state.showCalendar) {
                     controls.setShowCalendar(it)
                 }
+            }
+
+            Caption("Boosteroid")
+            Group {
+                SwitchItem(
+                    "Native Boosteroid (experimental)",
+                    "Own stream client instead of the web version · adds a tile on Home. Reuses your web session",
+                    state.nativeBoost,
+                ) { state.nativeBoost = it }
             }
 
             Caption("Web")

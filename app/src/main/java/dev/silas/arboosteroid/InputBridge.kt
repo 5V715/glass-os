@@ -160,8 +160,9 @@ class InputBridge(private val state: AppState) {
     /** Relative movement from a captured mouse or the touchpad. */
     fun moveRelative(dx: Float, dy: Float, fromTouch: Boolean = false) {
         if (countInput) inputEvents++
-        val wv = webView ?: return
         val gain = if (fromTouch) state.touchSensitivity else state.sensitivity
+        nativeTarget()?.let { it.mouseMove(dx * gain, dy * gain); return }
+        val wv = webView ?: return
         val mx = dx * gain
         val my = dy * gain
         cx = (cx + mx).coerceIn(0f, (wv.width - 1).coerceAtLeast(0).toFloat())
@@ -200,6 +201,13 @@ class InputBridge(private val state: AppState) {
         if (dx == 0f && dy == 0f) return
         js("window.__arb&&__arb.move($dx,$dy,$cx,$cy)")
     }
+
+    /** Set while the native Boosteroid stream runs: input goes to it instead of the WebView. */
+    @Volatile
+    var native: dev.silas.arboosteroid.boost.NativeBoosteroid? = null
+
+    private fun nativeTarget(): dev.silas.arboosteroid.boost.NativeBoosteroid? =
+        native?.takeIf { it.streaming && modal?.invoke() == null }
 
     /** Topmost glasses overlay (menu, region select, ask card) that takes clicks instead of the page. */
     var modal: (() -> android.view.View?)? = null
@@ -265,6 +273,7 @@ class InputBridge(private val state: AppState) {
     fun button(domButton: Int, down: Boolean) {
         if (countInput) inputEvents++
         if (routeToModal(domButton, down)) return
+        nativeTarget()?.let { it.mouseButton(domButton, down); return }
         if (routeToVideo(down)) return
         val wv = webView ?: return
         if (flushScheduled) {
@@ -303,6 +312,7 @@ class InputBridge(private val state: AppState) {
 
     /** Android convention: positive [vertical] = scroll up. */
     fun scroll(vertical: Float, horizontal: Float) {
+        nativeTarget()?.let { it.wheel(vertical); return }
         if (webView == null) return
         if (useScript()) {
             js("window.__arb&&__arb.wheel(${-horizontal * 100f},${-vertical * 100f},$cx,$cy)")
@@ -397,6 +407,7 @@ class InputBridge(private val state: AppState) {
             }
             return
         }
+        nativeTarget()?.let { it.key(event); return }
         val wv = webView ?: return
         if (!wv.hasFocus()) wv.requestFocus()
         wv.dispatchKeyEvent(KeyEvent(event))
@@ -440,6 +451,7 @@ class InputBridge(private val state: AppState) {
     /** Types text as key events (works for login fields and in-game chat). */
     fun typeText(text: String) {
         if (text.isEmpty()) return
+        nativeTarget()?.let { it.typeText(text); return }
         val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
         if (events != null) {
             events.forEach { key(it) }
