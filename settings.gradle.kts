@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ar-boosteroid"
+rootProject.name = "glass-os"
 include(":app")
